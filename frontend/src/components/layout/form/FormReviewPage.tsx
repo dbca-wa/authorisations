@@ -324,8 +324,10 @@ const SectionReview = ({
                         case "date":
                             displayAnswer = displayDate(answer);
                             break;
-                        case "select":
                         case "number":
+                            displayAnswer = displayNumber(answer, qObj.config?.decimal_places);
+                            break;
+                        case "select":
                         case "textarea":
                         case "text":
                             displayAnswer = displayString(answer);
@@ -427,6 +429,8 @@ const displayGrid = (question: IQuestion, answer: IAnswer) => {
                                     displayValue = humaniseBoolean(cellValue);
                                 } else if (col.type === "date") {
                                     displayValue = displayDate(cellValue);
+                                } else if (col.type === "number") {
+                                    displayValue = displayNumber(cellValue, col.decimal_places);
                                 } else if (cellValue === null || cellValue === undefined || (typeof cellValue === "string" && cellValue.trim() === "")) {
                                     displayValue = <span className="italic text-[#666]">{NOT_PROVIDED}</span>;
                                 } else {
@@ -458,7 +462,32 @@ const displayDate = (answer: IAnswer) => {
         : <Typography className="text-xs text-[#111]">{dayjs(answer).format('D MMMM YYYY')}</Typography>;
 };
 
-/** Format string answer (text, textarea, select, number) for display, handling empty values and preserving line breaks. */
+/** Format numeric answer with configured decimal places (0-4). Handles both integer and decimal values. */
+const displayNumber = (answer: IAnswer, decimalPlaces?: number | null) => {
+    if (!isStringAnswer(answer)) {
+        console.warn(`Expected number answer but got ${typeof answer}`, answer);
+        return <Typography className="text-xs italic text-[#666]">N/A - invalid answer</Typography>;
+    }
+    if (isEmptyAnswer(answer)) {
+        return <Typography className="text-xs italic text-[#666]">{NOT_PROVIDED}</Typography>;
+    }
+
+    try {
+        const numValue = parseFloat(answer);
+        if (isNaN(numValue)) {
+            console.warn(`Could not parse number from answer: ${answer}`);
+            return <Typography className="text-xs italic text-[#666]">{NOT_PROVIDED}</Typography>;
+        }
+        const dp = Math.max(0, Math.min(4, decimalPlaces ?? 0));
+        const formatted = numValue.toFixed(dp);
+        return <Typography className="text-xs text-[#111]">{formatted}</Typography>;
+    } catch (error) {
+        console.warn(`Error formatting number answer: ${answer}`, error);
+        return <Typography className="text-xs italic text-[#666]">{NOT_PROVIDED}</Typography>;
+    }
+};
+
+/** Format string answer (text, textarea, select) for display, handling empty values and preserving line breaks. */
 const displayString = (answer: IAnswer) => {
     if (!isStringAnswer(answer)) {
         console.warn(`Expected string answer but got ${typeof answer}`, answer);

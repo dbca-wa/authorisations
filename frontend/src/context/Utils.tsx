@@ -129,3 +129,17 @@ export const formatFileSize = (bytes: number): string => {
     const rounded = Math.round(value * 10) / 10;
     return `${rounded} ${units[unitIndex]}`;
 }
+
+/**
+ * Round a numeric value to the configured decimal places.
+ * Clamps the decimal places between 0 and 4. Uses standard rounding (round half up).
+ * 
+ * @param value - The number to round
+ * @param decimalPlaces - The number of decimal places (null/undefined defaults to 0)
+ * @returns The rounded value
+ */
+export const roundToDecimalPlaces = (value: number, decimalPlaces: number | null | undefined): number => {
+    const dp = Math.max(0, Math.min(4, (decimalPlaces ?? 0)));
+    const factor = Math.pow(10, dp);
+    return Math.round(value * factor) / factor;
+};

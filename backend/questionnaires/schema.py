@@ -8,7 +8,7 @@ from .serialisers import QuestionSerialiser, SectionSerialiser, StepSerialiser
 
 # Current schema version (unsigned integer: 0, 1, 2, ...)
 # Migrations stored in schema_migrations/ directory:
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 # This should never be modified on runtime, therefore we use frozendict
 # (and django-jsonform does modify it when passed as a field construct param)

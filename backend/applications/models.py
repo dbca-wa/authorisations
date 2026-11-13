@@ -30,7 +30,8 @@ def _normalise_answer_value(question: dict[str, Any], value: Any) -> str | None:
 
     Returns None for empty answers so the template can render a styled placeholder.
     Grid and file questions are handled by their own builders and never reach this
-    function, so only scalar, list, dict, checkbox, date, and empty cases are covered here.
+    function, so only scalar, list, dict, checkbox, date, number, and empty cases 
+    are covered here.
     """
     question_type = (question or {}).get("type")
 
@@ -41,6 +42,13 @@ def _normalise_answer_value(question: dict[str, Any], value: Any) -> str | None:
     # Absent or blank answers signal emptiness to the template via None.
     if value is None or value == "":
         return None
+
+    # Number answers render with configured decimal precision.
+    if question_type == "number" and isinstance(value, (int, float)):
+        decimal_places = (question.get("config") or {}).get("decimal_places")
+        if decimal_places is None or decimal_places < 0:
+            decimal_places = 0
+        return f"{value:.{decimal_places}f}"
 
     # Date answers render in human-readable format (e.g. "28 October 2026").
     if question_type == "date" and isinstance(value, str):
@@ -72,6 +80,7 @@ def _build_grid_rows(
 
     Each row is a list of display strings aligned to the question's column definitions.
     Missing or non-list answers return an empty list so the template renders nothing.
+    Grid cells are formatted according to their column type and configuration.
     """
     if not isinstance(raw_value, list):
         return []
@@ -85,9 +94,10 @@ def _build_grid_rows(
 
         # Build one cell per column in definition order; normalise each cell value
         # as a simple scalar — grid cells never contain nested files or grids.
+        # Pass full column definition (including decimal_places) for number formatting
         cells = [
             _normalise_answer_value(
-                {"type": column.get("type") or "text"},
+                column,
                 row.get(column.get("label") or "Column"),
             )
             for column in grid_columns

@@ -32,8 +32,8 @@ import { v6 as uuidv6 } from 'uuid';
 import { useDialog } from '../../context/Hooks';
 import { NOT_PROVIDED } from '../../context/Constants';
 import { type PrimitiveType } from "../../context/types/Generic";
-import { Question } from "../../context/types/Questionnaire";
-import { assert } from '../../context/Utils';
+import { Question, type IGridQuestionColumn } from "../../context/types/Questionnaire";
+import { assert, roundToDecimalPlaces } from '../../context/Utils';
 import { HintButton } from '../Common';
 
 // Declare custom props to pass to the footer component
@@ -182,6 +182,63 @@ const LongTextDialogEditCell = ({ id, field, value, onApply }: LongTextDialogEdi
                 Edit text
             </Button>
         </Box>
+    );
+};
+
+type NumberEditCellProps = GridRenderEditCellParams & {
+    decimalPlaces: number | null | undefined;
+};
+
+/**
+ * Inline number editor for grid columns with precision support.
+ *
+ * Features:
+ * - Validates non-negative input
+ * - Applies rounding immediately for visual feedback
+ * - Supports HTML5 step attribute based on decimal_places
+ */
+const NumberEditCell = ({ 
+    id, 
+    field, 
+    value, 
+    api,
+    decimalPlaces,
+}: NumberEditCellProps) => {
+    const getNumberStep = (decimalPlaces: number | null | undefined): number => {
+        const dp = Math.max(0, Math.min(4, decimalPlaces ?? 0));
+        return Math.pow(10, -dp);
+    };
+
+    const numberProps = {
+        step: getNumberStep(decimalPlaces),
+        min: "0",
+    };
+
+    const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+        const input = e.target.value;
+        const numValue = input === '' ? null : parseFloat(input);
+        // Validate non-negative
+        if (numValue !== null && numValue < 0) return;
+        // Apply rounding immediately for visual feedback
+        const rounded = numValue !== null ? roundToDecimalPlaces(numValue, decimalPlaces) : null;
+        api.setEditCellValue({ id, field, value: rounded });
+    };
+
+    const handleBlur = () => {
+        api.stopCellEditMode({ id, field });
+    };
+
+    return (
+        <TextField
+            type="number"
+            value={value ?? ''}
+            onChange={handleChange}
+            onBlur={handleBlur}
+            autoFocus
+            fullWidth
+            size="small"
+            {...numberProps}
+        />
     );
 };
 
@@ -380,6 +437,58 @@ const getHeaders = ({
     handleSaveClick: (id: GridRowId) => () => void;
     handleCancelClick: (id: GridRowId) => () => void;
 }): GridColDef[] => {
+    /**
+     * Format a numeric value with the configured decimal places.
+     * Used for displaying numbers in grid cells with proper precision.
+     */
+    const formatNumber = (value: unknown, decimalPlaces: number | null | undefined): string => {
+        if (value === null || value === undefined) return '';
+        try {
+            const numValue = typeof value === 'string' ? parseFloat(value) : value as number;
+            if (isNaN(numValue)) return '';
+            const dp = Math.max(0, Math.min(4, decimalPlaces ?? 0));
+            return numValue.toFixed(dp);
+        } catch {
+            return '';
+        }
+    };
+
+    /**
+     * Get the appropriate render function for editing a grid cell based on column type.
+     * Handles textarea (dialog) and number (inline with precision) edits.
+     */
+    const getRenderEditCell = (
+        column: IGridQuestionColumn
+    ): GridColDef['renderEditCell'] => {
+        if (column.type === "textarea") {
+            return (params: GridRenderEditCellParams) => 
+                <LongTextDialogEditCell {...params} onApply={onLongTextApply} />;
+        }
+        if (column.type === "number") {
+            return (params: GridRenderEditCellParams) => 
+                <NumberEditCell {...params} decimalPlaces={column.decimal_places} />;
+        }
+        return undefined;
+    };
+
+    /**
+     * Get the appropriate render function for displaying a grid cell based on column type.
+     * Handles number formatting and text abbreviation for display-only cells.
+     */
+    const getRenderCell = (
+        column: IGridQuestionColumn
+    ): GridColDef['renderCell'] => {
+        if (column.type === "number") {
+            return (params: GridRenderCellParams) => 
+                formatNumber(params.value, column.decimal_places);
+        }
+        const isColumnTextLike = column.type === "text" || column.type === "textarea" || column.type === "select";
+        if (isColumnTextLike) {
+            return renderLongTextCell;
+        }
+        return undefined;
+    };
+
     const columns: GridColDef[] = (question.o.config?.grid_columns || []).map((column, _) => {
         // Corresponding column type
         let columnType: GridColDef['type'];
@@ -404,10 +513,6 @@ const getHeaders = ({
         }
 
         const columnFlex = columnType === "boolean" ? 0.5 : 1;
-        const isColumnTextLike = column.type === "text" || column.type === "textarea" || column.type === "select";
-        const renderEditCell = column.type === "textarea"
-            ? (params: GridRenderEditCellParams) => <LongTextDialogEditCell {...params} onApply={onLongTextApply} />
-            : undefined;
 
         return {
             field: column.label,
@@ -426,8 +531,8 @@ const getHeaders = ({
             valueOptions: columnType === "singleSelect" && column.select_options
                 ? column.select_options
                 : undefined,
-            renderCell: isColumnTextLike ? renderLongTextCell : undefined,
-            renderEditCell: renderEditCell,
+            renderCell: getRenderCell(column),
+            renderEditCell: getRenderEditCell(column),
             editable: true,
             sortable: false,
             headerAlign: "center",
