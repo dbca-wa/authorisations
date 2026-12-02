@@ -312,7 +312,7 @@ class Command(BaseCommand):
             setattr(record, json_field, migration.migrate_backward(doc))
             record.save(update_fields=[json_field])
 
-    def _get_db_version(self, records: list[Any], json_field: str, version_path: str) -> int:
+    def _get_db_version(self, records: list[Any], json_field: str, version_path: str) -> int | None:
         """Get current schema version from records using version_path.
 
         Args:
@@ -321,13 +321,16 @@ class Command(BaseCommand):
             version_path: Path to version in document (dot notation).
 
         Returns:
-            Current schema version if all records match, raises error otherwise.
+            Current schema version as:
+            - None: Documents are unversioned/legacy (no schema_version field)
+            - int: All documents have matching schema_version value
 
         Raises:
-            RuntimeError: If records have mixed versions.
+            RuntimeError: If records have mixed versions (some at v0, some at v1, etc).
         """
         if not records:
-            return 0
+            # No records to migrate; treat as legacy/unversioned
+            return None
 
         versions = set()
         for record in records:
@@ -341,4 +344,5 @@ class Command(BaseCommand):
                 f"This indicates a failed or partial migration."
             )
 
-        return next(iter(versions)) if versions else 0
+        # Return the single version, or None if all records lack schema_version field
+        return next(iter(versions)) if versions else None

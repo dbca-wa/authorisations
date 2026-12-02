@@ -17,6 +17,19 @@ This eliminates the need for the separate schema_zero command.
 from copy import deepcopy
 
 
+def previous_schema():
+    """Return permissive schema for legacy/unversioned documents.
+    
+    Accepts any application structure without requiring schema_version field.
+    This allows documents at calendar version or completely unversioned state
+    to pass validation before migration to v0.
+    """
+    return {
+        "type": "object",
+        "additionalProperties": True,  # Accept any structure
+    }
+
+
 def target_schema():
     """Return the schema structure for version 0 (integer baseline).
     
@@ -102,36 +115,62 @@ def target_schema():
 
 
 def migrate_forward(doc: dict) -> dict:
-    """Transform: calendar version ("2025.09-1") → version 0 (ordinal).
+    """Transform: legacy/unversioned → version 0 (ordinal baseline).
     
-    Precondition: document.schema_version is "2025.09-1" (calendar).
-    This migration bridges from legacy calendar versioning to ordinal baseline.
+    Handles three input states:
+    1. Calendar version ("2025.09-1"): Migrate to v0
+    2. Unversioned/legacy (no schema_version field): Add schema_version = 0
+    3. Already at v0 (schema_version = 0): Idempotent, return unchanged
+    
+    This bootstrap migration adds schema_version = 0 to documents, enabling
+    all subsequent versioned migrations.
     
     Args:
-        doc: Application document at calendar version
+        doc: Application document at any legacy state
     
     Returns:
-        Transformed document with schema_version = 0
+        Document with schema_version = 0
     
     Raises:
-        TypeError: If precondition not met (schema_version != "2025.09-1").
+        TypeError: If document is already versioned at v1+ (cannot reverse).
     """
     _CALENDAR_VERSION = "2025.09-1"
 
     doc = deepcopy(doc)
     schema_version = doc.get("schema_version")
 
-    # migrate from legacy calendar versioning to ordinal baseline
+    # Case 1: Calendar versioned document
     if schema_version == _CALENDAR_VERSION:
         doc["schema_version"] = schema_version = 0
-
-    # just make sure we are running for document's version 0, otherwise raise an error
-    if schema_version != 0:
+    # Case 2: Unversioned/legacy document (no schema_version field)
+    elif schema_version is None:
+        doc["schema_version"] = schema_version = 0
+    # Case 3: Already at v0 (idempotent)
+    elif schema_version == 0:
+        pass
+    # Error: Document already versioned at v1+
+    else:
         raise TypeError(
-            f"Expected schema_version '0', got {schema_version}"
+            f"Expected schema_version '{_CALENDAR_VERSION}', None (legacy), or 0, got {schema_version}"
         )
 
     return doc
+
+
+def migrate_backward(doc: dict) -> dict:
+    """Rollback from version 0 is not supported.
+    
+    Migration 0000 is the bootstrap migration from legacy/calendar versioning
+    to ordinal versioning. Rolling back would require reverting to an unsupported
+    legacy state, which is not permitted.
+    
+    Raises:
+        RuntimeError: Always, to prevent rollback from v0 to legacy state.
+    """
+    raise RuntimeError(
+        "Cannot rollback from schema version 0 (ordinal) to legacy/calendar versioning. "
+        "This migration is forward-only."
+    )
 
 
 
