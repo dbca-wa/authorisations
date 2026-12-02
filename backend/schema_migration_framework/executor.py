@@ -19,25 +19,31 @@ def get_db_schema_version(records: list[Any], version_accessor: Callable[[Any], 
     versions, raises an exception. This is a consistency requirement: migrations
     only work on uniform database states.
     
+    Supports three states:
+    - None: All documents lack schema_version field (legacy/unversioned)
+    - 0: All documents at version 0 (baseline)
+    - 1+: All documents at that integer version
+    
     Args:
         records: List of model instances with documents (e.g., Questionnaire objects).
         version_accessor: Callable that takes a record and returns its schema version.
                          Example: lambda q: q.document.get("schema_version")
     
     Returns:
-        - Schema version as unsigned integer (e.g., 0, 1, 2) if all records match
+        - Schema version as unsigned integer (e.g., 0, 1, 2) if all records at same version
+        - None if all records lack schema_version field (legacy/unversioned)
         - None if records list is empty
     
     Raises:
-        RuntimeError: If records contain different schema versions.
+        RuntimeError: If records contain mixed versions (some None, some integer, or different integers).
                      Indicates failed or partial migration requiring manual recovery.
-        TypeError: If any schema_version value is not an integer.
+        TypeError: If any schema_version value is not None or an integer.
     
     Notes:
         - Does NOT use majority voting. All records must be at same version.
         - Called before migration to verify precondition.
         - If this raises RuntimeError, indicates inconsistent database state.
-        - All schema_version values must be unsigned integers; no silent conversions.
+        - All schema_version values must be None or unsigned integers; no silent conversions.
     """
     if not records:
         return None
@@ -47,23 +53,24 @@ def get_db_schema_version(records: list[Any], version_accessor: Callable[[Any], 
     for record in records:
         raw_version = version_accessor(record)
         
-        # Enforce that all versions are integers; no silent conversions
-        if not isinstance(raw_version, int):
+        # Enforce that all versions are None or integers; no silent conversions
+        if raw_version is not None and not isinstance(raw_version, int):
             raise TypeError(
-                f"Expected schema_version to be integer, got {type(raw_version).__name__}: {raw_version!r}"
+                f"Expected schema_version to be None or integer, got {type(raw_version).__name__}: {raw_version!r}"
             )
         
         version_counts[raw_version] = version_counts.get(raw_version, 0) + 1
     
-    # If more than one version exists, database is in inconsistent state
+    # If more than one version exists (including mixed None and int), database is inconsistent
     if len(version_counts) > 1:
         raise RuntimeError(
             f"Database contains records at multiple schema versions: {version_counts}.\n"
             f"This indicates a failed or partial migration. All records must be at "
-            f"the same version before proceeding."
+            f"the same version before proceeding.\n"
+            f"Mixed versions include: {list(version_counts.keys())}"
         )
     
-    # Single version: return it
+    # Single version: return it (could be None for legacy, or an integer)
     return next(iter(version_counts)) if version_counts else None
 
 

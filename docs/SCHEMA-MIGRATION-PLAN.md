@@ -246,6 +246,78 @@ This eliminates the need for the temporary `schema_zero` command. Migration 0000
 
 ---
 
+## Migration Semantic Contract: from_version: int | None
+
+### Framework's Version Representation
+
+The framework internally represents the current document version using `from_version: int | None`:
+
+- **`None` (legacy/unversioned)**: Document has no `schema_version` field
+  - Precondition: Document is completely unversioned (pre-framework state)
+  - Action: Framework includes migration 0000 (bootstrap) to add `schema_version = 0`
+  - Example: Legacy documents imported from external systems without versioning
+
+- **`0` (explicit v0)**: Document has `schema_version = 0` field
+  - Precondition: Migration 0000 has already been applied (document is bootstrapped)
+  - Action: Framework skips migration 0000 (already applied) and applies migrations 0001+
+  - Example: Documents after first schema migration bootstrap
+
+- **`1+` (explicit v1 or higher)**: Document has `schema_version = 1`, `2`, `3`, etc.
+  - Precondition: Migration 000X has already been applied (document versioned)
+  - Action: Framework skips already-applied migrations and applies only new ones
+  - Example: Documents after multiple schema migrations
+
+### Why This Distinction Matters
+
+The `None` vs `0` distinction is **critical** for correct migration execution:
+
+**Without this distinction** (old behavior):
+- Both legacy documents (no field) and v0 documents (field = 0) would pass `from_version = 0`
+- Framework loses track of whether 0000 was already applied
+- Result: v0 documents get 0000 re-applied, causing errors
+
+**With this distinction** (current behavior):
+- Legacy documents pass `from_version = None` → 0000 included
+- v0 documents pass `from_version = 0` → 0000 skipped
+- Result: Correct migration path for both cases
+
+### Implementation in Database Queries
+
+The management command's `_get_db_version()` function returns `int | None`:
+
+```python
+def _get_db_version():
+    """Extract current schema version from database records.
+    
+    Returns:
+        int: Version if all records have schema_version field
+        None: If records lack schema_version field (legacy/unversioned)
+        Raises RuntimeError: If records have mixed versions
+    """
+    records = Model.objects.all().values('document')
+    
+    # No records yet (empty database, legacy state)
+    if not records:
+        return None
+    
+    # Collect versions from all records
+    versions = [doc.get('schema_version') for doc in records]
+    
+    # All None → Legacy/unversioned state
+    if all(v is None for v in versions):
+        return None
+    
+    # Mixed versions → Error (migration failure indicator)
+    if None in versions and any(v is not None for v in versions):
+        raise RuntimeError("Mixed schema versions detected")
+    
+    # All same integer → Explicit version
+    if len(set(versions)) == 1:
+        return versions[0]
+```
+
+---
+
 ## Strict Version-to-Migration Matching Rule
 
 **Critical requirement**: Each database version must have an exact corresponding migration file.
@@ -253,11 +325,12 @@ This eliminates the need for the temporary `schema_zero` command. Migration 0000
 ### The Matching Requirement
 
 The `find_migrations_to_apply()` function requires a **strict match** between:
-- **Current database schema_version** (integer or non-ordinal value)
+- **Current database schema_version** (integer, None for legacy, or non-ordinal value)
 - **Available migration number** that produces that version
 
 **Mapping**:
-- Database at v0 → requires migration "0000" (`migration_number_to_version("0000") == 0`)
+- Database at None (legacy) → requires migration "0000" (bootstrap to v0)
+- Database at v0 → requires migration "0000" (already applied, skip it) or later migrations
 - Database at v1 → requires migration "0001" (`migration_number_to_version("0001") == 1`)
 - Database at v2 → requires migration "0002" (`migration_number_to_version("0002") == 2`)
 - Database at v6 → requires migration "0006" (`migration_number_to_version("0006") == 6`)
@@ -818,82 +891,142 @@ cd backend && poetry run python manage.py schema_rollback_questionnaire 0001
 
 ## Idempotency Design
 
-**Critical requirement**: Running the same migration multiple times must be safe (idempotent).
+**Critical requirement**: Running the same migration multiple times must be safe (idempotent). This applies at TWO levels:
+1. **Command level**: The management command avoids re-applying migrations
+2. **Migration level**: Each migration function safely handles being called multiple times
 
-### Problem
+### Level 1: Command-Level Idempotency
 
-If migration files raise errors on precondition mismatch, you cannot safely retry:
-
-```bash
-cd backend && poetry run python manage.py schema_migrate_questionnaire 0001  # First run: ✓ Success
-cd backend && poetry run python manage.py schema_migrate_questionnaire 0001  # Second run: ❌ ERROR (precondition failed)
-```
-
-This violates idempotency and breaks safe retry semantics.
-
-### Solution: Command-Level Precondition Check
-
-The **management command** (not the migration file) handles idempotency by checking database state before invoking the migration transform:
+The **management command** checks database state before invoking migrations:
 
 ```python
-# backend/questionnaires/management/commands/schema_migrate_questionnaire.py
-
-def get_db_schema_version() -> str | None:
-    """Find most common schema_version in database.
-    
-    Returns:
-        - "1" if all/most questionnaires at version 1
-        - 0 if all/most at baseline version
-        - None if database is empty or mixed (error state)
-    """
-    from django.db.models import Count
-    from questionnaires.models import Questionnaire
-    
-    versions = (
-        Questionnaire.objects
-        .values('document__schema_version')
-        .annotate(count=Count('id'))
-        .order_by('-count')
-    )
-    
-    if not versions:
-        return None
-    
-    return versions[0]['document__schema_version']
-
-
-class Command(BaseCommand):
-    def handle(self, migration_number, dry_run=False, **options):
-        # Get current state
-        current_db_version = get_db_schema_version()
-        migration = get_migration(migration_number)
-        target_version = migration.SCHEMA_VERSION
-        
-        # IDEMPOTENCY CHECK: Already at target?
-        if current_db_version == target_version:
-            self.stdout.write(
-                self.style.SUCCESS(
-                    f"Already at version {target_version}. No migration needed."
-                )
-            )
-            return  # Safe no-op; can retry infinitely
-        
-        # PRECONDITION: Verify DB state matches what migration expects
-        # (For migration 0001: expects 0; For 0002: expects 1)
-        expected_previous = get_expected_previous_version(migration_number)
-        
-        if current_db_version != expected_previous:
-            raise CommandError(
-                f"Cannot migrate {migration_number}:\n"
-                f"  Current DB version: {current_db_version}\n"
-                f"  Expected input: {expected_previous}\n"
-                f"  Will produce: {target_version}\n"
-                f"  Run 'cd backend && poetry run python manage.py schema_status_questionnaire' to diagnose."
-            )
-        
-        # Run transformation (migration file assumes precondition met)
-        self._transform_all_documents(migration, dry_run)
+# IDEMPOTENCY CHECK: Already at target?
+if current_db_version == target_version:
+    self.stdout.write("Already at version X. No migration needed.")
+    return  # Safe no-op; can retry infinitely
 ```
+
+If database is already at the target version, the command returns immediately without calling any migration functions.
+
+### Level 2: Migration-Level Idempotency (CRITICAL)
+
+**EVERY migration function must be safe to call multiple times.** This is essential because:
+- Framework may apply migration sequences (0000 → 0001 → 0002)
+- If the database is at an intermediate version, migrations must handle re-runs gracefully
+- Prevents cascading errors when multiple migrations are applied
+
+**Example: Migration 0000 (calendar → ordinal baseline)**
+
+```python
+def migrate_forward(doc: dict) -> dict:
+    """Bridge from calendar versioning to ordinal baseline.
+    
+    Idempotent: safe to call with calendar version OR ordinal v0.
+    Returns unchanged if already at v0 (idempotent at target).
+    """
+    _CALENDAR_VERSION = "2025.07-1"
+    
+    doc = deepcopy(doc)
+    schema_version = doc.get("schema_version")
+
+    # If calendar version: transform to 0
+    if schema_version == _CALENDAR_VERSION:
+        doc["schema_version"] = 0
+
+    # Verify we're at target (handles both cases)
+    if schema_version != 0:
+        raise TypeError(f"Expected v0 or calendar, got {schema_version}")
+
+    # Return unchanged if already at v0 (idempotent!)
+    return doc
+```
+
+This handles three scenarios safely:
+1. **Calendar input**: `"2025.07-1"` → transforms to 0 → returns
+2. **v0 input (first run)**: 0 → passes check → returns
+3. **v0 input (re-run)**: 0 → passes check → returns unchanged (idempotent!)
+
+**Pattern for all migrations**: Check if already at target, return early if so
+
+```python
+def migrate_forward(doc: dict) -> dict:
+    document = deepcopy(doc)
+    schema_version = doc.get("schema_version")
+    
+    # If already at target version, return unchanged (idempotent)
+    if schema_version == 1:  # Migration produces v1
+        return doc
+    
+    # Otherwise, verify input precondition
+    if schema_version != 0:  # Migration expects v0
+        raise TypeError(f"Expected v0 or v1, got {schema_version}")
+    
+    # Apply transformation
+    # ... transform logic ...
+    
+    # Update version last
+    doc["schema_version"] = 1
+    return doc
+```
+
+### Why Both Levels Matter
+
+**Command-level alone is not enough** because:
+- Multiple migrations may be applied in one transaction (0000 → 0001 → 0002)
+- If the database is at v0 and target is v2, the command finds path [0000, 0001, 0002]
+- The command tries to apply migration 0000 to v0 data
+- If migration 0000 is NOT idempotent, it fails with "Expected calendar version, got 0"
+
+**Solution**: Make every migration idempotent so framework can safely apply sequences without worrying about which migrations have already been applied.
+
+### Problem (Without Migration-Level Idempotency)
+
+```bash
+# Database at v0 (from migration 0000)
+# User runs: python manage.py schema_migrate --target questionnaires 0002
+
+# Command finds path: [0000, 0001, 0002]
+# Tries to apply migration 0000 to v0 data
+
+# If migration 0000 is NOT idempotent:
+# ❌ ERROR: Expected schema_version "2025.07-1", got 0
+# Records remain stuck at v0
+```
+
+### Solution: Migration-Level Idempotency
+
+Apply this pattern to EVERY migration:
+
+```python
+def migrate_forward(doc: dict) -> dict:
+    """Transform document with idempotency at migration level.
+    
+    Safe to call with either input or output version.
+    Returns unchanged if already at target (idempotent).
+    """
+    doc = deepcopy(doc)
+    schema_version = doc.get("schema_version")
+    
+    # Return unchanged if already at target (idempotent at output)
+    if schema_version == 1:  # This migration produces v1
+        return doc
+    
+    # Verify input precondition
+    if schema_version != 0:  # This migration expects v0 as input
+        raise TypeError(f"Expected v0 or v1, got {schema_version}")
+    
+    # Apply all transformations
+    # ... transformation logic ...
+    
+    # Update version LAST
+    doc["schema_version"] = 1
+    return doc
+```
+
+This handles all scenarios:
+1. **Fresh migration 0000→v0**: "2025.07-1" → becomes v0, returned
+2. **Fresh migration 0001→v1**: v0 → transformed, becomes v1, returned
+3. **Re-applied migration 0001**: v1 input → early return at "if schema_version == 1" → returned unchanged (idempotent!)
 
 ### Idempotent Behavior Examples
 

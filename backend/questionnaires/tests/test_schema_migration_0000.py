@@ -63,7 +63,22 @@ class TestMigration0000ForwardTransform:
         with pytest.raises(TypeError) as exc_info:
             migration_0000.migrate_forward(doc)
 
-        assert "Expected schema_version" in str(exc_info.value)
+        assert "Expected schema_version '2025.07-1', None (legacy), or 0" in str(exc_info.value)
+
+    def test_0000_migrate_forward_handles_legacy_unversioned(self, migration_0000):
+        """migrate_forward adds schema_version = 0 to unversioned/legacy documents.
+        
+        When a document has no schema_version field (legacy state), migration 0000
+        adds schema_version = 0 to bootstrap it into the versioning system.
+        """
+        doc = {"steps": []}  # No schema_version field
+
+        result = migration_0000.migrate_forward(doc)
+
+        assert result["schema_version"] == 0
+        assert "steps" in result
+        # Original should not be modified
+        assert "schema_version" not in doc
 
 
 class TestMigration0000TargetSchema:
@@ -100,16 +115,27 @@ class TestMigration0000TargetSchema:
         assert "question" in schema["$defs"]
 
 
-class TestMigration0000NoBackwardSupport:
-    """Verify 0000 is forward-only (no backward migration)."""
+class TestMigration0000FrameworkRequiredFunctions:
+    """Verify 0000 provides required framework functions."""
     
-    def test_0000_has_no_migrate_backward_function(self, migration_0000):
-        """Verify migration 0000 does not have migrate_backward (forward-only)."""
-        assert not hasattr(migration_0000, 'migrate_backward')
+    def test_0000_has_previous_schema_function(self, migration_0000):
+        """Verify migration 0000 provides previous_schema (permissive legacy schema)."""
+        assert hasattr(migration_0000, 'previous_schema')
+        previous = migration_0000.previous_schema()
+        # Permissive schema should accept any structure
+        assert previous["type"] == "object"
+        assert previous.get("additionalProperties") is True
     
-    def test_0000_has_no_previous_schema_function(self, migration_0000):
-        """Verify migration 0000 does not have previous_schema (forward-only)."""
-        assert not hasattr(migration_0000, 'previous_schema')
+    def test_0000_has_migrate_backward_function_raises_error(self, migration_0000):
+        """Verify migration 0000 provides migrate_backward that prevents rollback."""
+        assert hasattr(migration_0000, 'migrate_backward')
+        doc = {"schema_version": 0, "steps": []}
+        
+        with pytest.raises(RuntimeError) as exc_info:
+            migration_0000.migrate_backward(doc)
+        
+        assert "Cannot rollback" in str(exc_info.value)
+        assert "forward-only" in str(exc_info.value)
 
 
 class TestMigration0000TransformPreserves:
