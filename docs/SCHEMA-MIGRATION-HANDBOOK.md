@@ -107,6 +107,56 @@ def previous_schema():
     }
 ```
 
+#### 3.1. Framework Requirements: `previous_schema()` and `migrate_backward()`
+
+All migration files must provide two additional functions beyond `target_schema()` and `migrate_forward()`:
+
+**`previous_schema()` function**:
+- Returns a hard-coded schema snapshot for the **previous** version
+- For bootstrap migrations like 0000, should return a **permissive schema** that accepts legacy/unversioned documents
+- Used by the framework for validation before applying the migration
+
+**Example for migration 0000 (bootstrap)**:
+```python
+def previous_schema():
+    """Permissive schema for legacy/unversioned documents.
+    
+    Accepts any questionnaire structure without requiring schema_version.
+    """
+    return {
+        "type": "object",
+        "additionalProperties": True,  # Accept any structure
+    }
+```
+
+**`migrate_backward()` function**:
+- Reverses the transformation applied by `migrate_forward()`
+- For bootstrap migrations like 0000, should **raise `RuntimeError`** to prevent rollback to unsupported legacy state
+- Used by the rollback management command
+
+**Example for migration 0000 (bootstrap, forward-only)**:
+```python
+def migrate_backward(doc: dict) -> dict:
+    """Rollback from version 0 is not supported."""
+    raise RuntimeError(
+        "Cannot rollback from schema version 0 (ordinal) to legacy/calendar versioning. "
+        "This migration is forward-only."
+    )
+```
+
+#### 3.2. Legacy/Unversioned Document Bootstrap
+
+**New in Phase 11**: The framework now properly handles documents with no `schema_version` field (legacy/unversioned state).
+
+**Key distinction**:
+- **`from_version = None`** (framework internal): Document has NO `schema_version` field → migration 0000 must be **included**
+- **`from_version = 0`** (framework internal): Document has `schema_version = 0` → migration 0000 must be **skipped** (already applied)
+
+Migration 0000's `migrate_forward()` must handle three cases:
+1. Calendar version (`"2025.07-1"`) → v0
+2. Unversioned/legacy (no field) → v0 (adds field)
+3. Already at v0 → idempotent (unchanged)
+
 #### 4. Idempotency
 
 **Rule**: Running the same migration command multiple times must be safe (idempotent).
@@ -590,19 +640,64 @@ def migrate_forward(document):
     return document
 ```
 
-**2. Defensive precondition checks**
+**2. Migrations must be idempotent (safe to call multiple times)**
+
+**Critical rule**: Each migration must handle being called with its own output version as input (should be a safe no-op). This allows the framework to safely retry migrations without side effects.
+
+```python
+# ❌ Wrong: Raises error if called with output version
+def migrate_forward(document: dict) -> dict:
+    if document.get("schema_version") != 0:
+        raise TypeError(f"Expected schema_version 0, got {document.get('schema_version')}")
+    document = deepcopy(document)
+    document["schema_version"] = 1
+    return document
+    # Second call with v1 → ERROR ❌
+
+# ✅ Correct: Handles both input and output versions gracefully
+def migrate_forward(document: dict) -> dict:
+    document = deepcopy(document)
+    schema_version = document.get("schema_version")
+    
+    # If already at target version, return unchanged (idempotent)
+    if schema_version == 1:
+        return document
+    
+    # Only transform if at input version
+    if schema_version != 0:
+        raise TypeError(f"Expected schema_version 0 or 1, got {schema_version}")
+    
+    document["schema_version"] = 1
+    return document
+    # Second call with v1 → returns unchanged ✓
+```
+
+**Why idempotency matters**:
+- Framework may apply migrations in sequences (0000 → 0001 → 0002)
+- If database is already at an intermediate version, migrations must skip gracefully
+- Allows safe retry on network failures or partial execution scenarios
+- Prevents cascading errors when multiple migrations are applied in one transaction
+
+**3. Defensive precondition checks (after idempotency)**
 
 ```python
 def migrate_forward(document: dict) -> dict:
-    # Verify the precondition before transforming
-    if document.get("schema_version") != "1":
-        raise ValueError(
-            f"Expected schema_version 1, got {document.get('schema_version')}"
+    document = deepcopy(document)
+    schema_version = document.get("schema_version")
+    
+    # Return unchanged if already at target (idempotent)
+    if schema_version == 2:
+        return document
+    
+    # Verify precondition for transformation
+    if schema_version != 1:
+        raise TypeError(
+            f"Expected schema_version 1 or 2, got {schema_version}"
         )
     # ... rest of transform
 ```
 
-**3. Handle edge cases gracefully**
+**4. Handle edge cases gracefully**
 
 ```python
 def migrate_forward(document: dict) -> dict:
@@ -635,6 +730,8 @@ for question in questions:
     if extra_attrs:
         question["extra_attributes"] = extra_attrs
 ```
+
+**5. Set schema_version last, after all transformations**
 
 ### Testing Your Transform Locally
 
