@@ -8,8 +8,7 @@ SCHEMA_VERSION = 1
 
 _PRIMITIVE_TYPES = [
     {"type": "string"},
-    {"type": "integer", "minimum": 0},
-    {"type": "number"},
+    {"type": "number", "minimum": 0},
     {"type": "boolean"},
     {"type": "null"},
 ]

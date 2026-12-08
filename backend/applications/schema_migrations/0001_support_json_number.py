@@ -1,38 +1,46 @@
-"""Migration 0001: Add support for JSON number type in application answers.
+"""Migration 0001: Unify numeric types to support decimal precision.
 
-This migration extends the application answers schema to support JSON number type
-(in addition to integer) for numeric answer values. This enables storing decimal numbers
-with configurable precision (0-4 decimal places) as defined by questionnaire questions.
+This migration simplifies the numeric type system by consolidating integer and
+floating-point numbers into a single `number` type with non-negative constraint.
 
-Forward transform (v0 → v1):
-    Adds {"type": "number"} to the _PRIMITIVE_TYPES list, allowing JSON numbers
-    (floats/decimals) as valid answer values. All existing integer values remain valid.
+Schema change (v0 → v1):
+    Before: `_PRIMITIVE_TYPES` accepts integer (minimum: 0) and boolean/string/null
+    After: `_PRIMITIVE_TYPES` accepts number (minimum: 0) and boolean/string/null
     
-Backward transform (v1 → v0):
-    Removes {"type": "number"} from the primitive types. This is a safe rollback because:
-    - All JSON numbers with zero fractional part can be represented as integers
-    - During rollback, any stored number values are converted to integers
-    - This ensures v0 compatibility
+    Key point: JSON Schema `number` type accepts both integers (42) and floats (3.14).
+    All existing integer answer values remain valid under the new `number` type.
 
+Data handling:
+    - No data transformation required: existing integers (42, 100, 0) are valid numbers
+    - Explicit: this migration clearly documents that integers are numbers
+    - Future decimal answers will also be valid numbers under the same type
+    
+Backward migration (v1 → v0):
+    - Detects decimal values (floats with fractional parts) before rollback
+    - REFUSES rollback if decimals exist (prevents silent data loss)
+    - Operator must remove decimal answers before rollback is allowed
+    - Safe to use only immediately after forward migration, before decimal data written
+    
 Rationale:
-    - Enables decimal precision for numeric form fields
-    - Supports decimal_places configuration (0-4 decimals per field)
-    - Backwards compatible: existing integer answers continue to work
-    - Forward compatible: number answers can be converted to integers if needed
+    - Enables decimal precision for numeric fields (0-4 decimal places via config)
+    - Removes semantic confusion: single numeric type, not dual integer/decimal types
+    - Aligns with JSON Schema: number type already includes integers by definition
+    - Simpler validation and display logic: one type to handle, not multiple
 
 Usage:
-    python manage.py schema_migrate_documents --app applications --target 1
-    python manage.py schema_migrate_documents --app applications --target 0 --rollback
+    Forward:  python manage.py schema_migrate_documents --app applications --target 1
+    Backward: python manage.py schema_migrate_documents --app applications --target 0 --rollback
+              (only succeeds if no decimal values in answers)
 """
 
 from copy import deepcopy
 
 
 def previous_schema():
-    """Return the schema structure for version 0 (integers only).
+    """Return schema version 0 structure (integer + primitive types only).
     
-    Hard-coded schema snapshot of v0: answers accept string, integer (min 0),
-    boolean, and null types. JSON numbers are NOT allowed.
+    Hard-coded snapshot of v0: answers accept string, integer (minimum 0),
+    boolean, and null types.
     """
     _PRIMITIVE_TYPES = [
         {"type": "string"},
@@ -78,21 +86,20 @@ def previous_schema():
                 "required": ["is_valid", "answers"],
                 "properties": {
                     "is_valid": {"type": ["boolean", "null"], "default": None},
-                    "answers": {"$ref": "#/$defs/answers"},
-                },
-            },
-            "answers": {
-                "type": "object",
-                "title": "Answers",
-                "additionalProperties": False,
-                "properties": {},
-                "patternProperties": {
-                    r"^\d+\-\d+$": {
-                        "oneOf": [
-                            *_PRIMITIVE_TYPES,
-                            {"$ref": "#/$defs/grid_answer"},
-                            {"$ref": "#/$defs/file_attachments"},
-                        ],
+                    "answers": {
+                        "type": "object",
+                        "title": "Answers",
+                        "additionalProperties": False,
+                        "properties": {},
+                        "patternProperties": {
+                            r"^\d+\-\d+$": {
+                                "oneOf": [
+                                    *_PRIMITIVE_TYPES,
+                                    {"$ref": "#/$defs/grid_answer"},
+                                    {"$ref": "#/$defs/file_attachments"},
+                                ],
+                            },
+                        },
                     },
                 },
             },
@@ -114,16 +121,14 @@ def previous_schema():
 
 
 def target_schema():
-    """Return the schema structure for version 1 (with JSON number support).
+    """Return schema version 1 structure (unified number type with minimum constraint).
     
-    Hard-coded schema snapshot of v1: answers now accept string, integer (min 0),
-    number (JSON numbers/decimals), boolean, and null types. This enables storage
-    of decimal values with configurable precision.
+    Hard-coded snapshot of v1: answers accept string, number (minimum 0),
+    boolean, and null types. The `number` type includes both integers and floats.
     """
     _PRIMITIVE_TYPES = [
         {"type": "string"},
-        {"type": "integer", "minimum": 0},
-        {"type": "number"},
+        {"type": "number", "minimum": 0},
         {"type": "boolean"},
         {"type": "null"},
     ]
@@ -165,21 +170,20 @@ def target_schema():
                 "required": ["is_valid", "answers"],
                 "properties": {
                     "is_valid": {"type": ["boolean", "null"], "default": None},
-                    "answers": {"$ref": "#/$defs/answers"},
-                },
-            },
-            "answers": {
-                "type": "object",
-                "title": "Answers",
-                "additionalProperties": False,
-                "properties": {},
-                "patternProperties": {
-                    r"^\d+\-\d+$": {
-                        "oneOf": [
-                            *_PRIMITIVE_TYPES,
-                            {"$ref": "#/$defs/grid_answer"},
-                            {"$ref": "#/$defs/file_attachments"},
-                        ],
+                    "answers": {
+                        "type": "object",
+                        "title": "Answers",
+                        "additionalProperties": False,
+                        "properties": {},
+                        "patternProperties": {
+                            r"^\d+\-\d+$": {
+                                "oneOf": [
+                                    *_PRIMITIVE_TYPES,
+                                    {"$ref": "#/$defs/grid_answer"},
+                                    {"$ref": "#/$defs/file_attachments"},
+                                ],
+                            },
+                        },
                     },
                 },
             },
@@ -201,22 +205,25 @@ def target_schema():
 
 
 def migrate_forward(doc: dict) -> dict:
-    """Transform document from schema v0 to v1, enabling JSON number support.
+    """Transform document from schema v0 to v1.
     
-    This is a purely structural schema change - no data transformation needed.
-    All existing integer values (v0) are valid numbers (v1).
-    The schema now ALLOWS JSON numbers; existing documents with only integers
-    remain valid.
+    Forward migration: unifies integer and number into single `number` type (minimum: 0).
     
-    Precondition: document.schema_version is 0 (integers only).
-    Postcondition: document.schema_version is 1 (integers + numbers).
+    Why no data transformation is needed:
+        - JSON Schema `number` type accepts integers (42) and floats (3.14) equally
+        - All existing integer answers (42, 100, 0, etc.) are valid under `number` type
+        - Precision control is managed by questionnaire config (decimal_places), not type
+        - No schema validation error will occur for existing integer data in v1
+    
+    Precondition: document.schema_version is 0
+    Postcondition: document.schema_version is 1 (all existing integers remain valid)
     
     Args:
         doc: Application document at schema version 0
     
     Returns:
         Transformed document with schema_version = 1
-    
+        
     Raises:
         TypeError: If schema_version is not 0
     """
@@ -227,30 +234,42 @@ def migrate_forward(doc: dict) -> dict:
         raise TypeError(f"Expected schema_version 0, got {schema_version}")
     
     # Update schema version
-    # Note: No data transformation needed - all existing integers are valid numbers
+    # Existing integer values remain valid: integers are numbers per JSON Schema
     doc["schema_version"] = 1
     
     return doc
 
 
 def migrate_backward(doc: dict) -> dict:
-    """Transform document from schema v1 back to v0, removing JSON number support.
+    """Transform document from schema v1 back to v0 with safety checks.
     
-    This is a rollback that removes the ability to store JSON numbers, reverting
-    to integer-only storage. During rollback, any stored number values are
-    converted to integers by rounding to nearest integer.
+    Backward migration: reverts to integer-only type from unified number type.
     
-    Precondition: document.schema_version is 1 (integers + numbers).
-    Postcondition: document.schema_version is 0 (integers only).
+    SAFETY MECHANISM:
+        Before allowing rollback, scans all answer values to detect decimals
+        (floats with fractional parts like 3.14, 2.5, etc.). If ANY decimal
+        values are found, raises ValueError to PREVENT SILENT DATA LOSS.
+    
+    When is rollback safe?
+        - Immediately after forward migration, before any decimal answers written
+        - After manually removing all decimal-precision answers from database
+        
+    When will rollback fail?
+        - If document contains any decimal values (3.14, 2.5, 0.1, etc.)
+        - Operator must address these before rollback is allowed
+    
+    Precondition: document.schema_version is 1 (numbers allowed)
+    Postcondition: document.schema_version is 0 (integers only)
     
     Args:
         doc: Application document at schema version 1
     
     Returns:
-        Transformed document with schema_version = 0 and numbers converted to integers
-    
+        Transformed document with schema_version = 0 and all floats as ints
+        
     Raises:
         TypeError: If schema_version is not 1
+        ValueError: If document contains decimal values (data loss prevention)
     """
     doc = deepcopy(doc)
     schema_version = doc.get("schema_version")
@@ -258,26 +277,66 @@ def migrate_backward(doc: dict) -> dict:
     if schema_version != 1:
         raise TypeError(f"Expected schema_version 1, got {schema_version}")
     
-    # Convert all number values to integers in answers
+    # SAFETY CHECK: Detect decimal values (floats with fractional parts)
+    # Collect all issues to report them together
+    decimal_locations = []
+    
+    for step_idx, step_state in enumerate(doc.get("steps", [])):
+        answers = step_state.get("answers", {})
+        
+        for question_key, answer_value in answers.items():
+            # Check scalar number answers (root questions)
+            if isinstance(answer_value, float) and not isinstance(answer_value, bool):
+                # Check if this float has a fractional part
+                if answer_value != int(answer_value):
+                    decimal_locations.append(
+                        f"Step {step_idx}, Question {question_key}: {answer_value}"
+                    )
+            
+            # Check grid answers (arrays of rows with cells)
+            elif isinstance(answer_value, list):
+                for row_idx, row in enumerate(answer_value):
+                    if isinstance(row, dict):
+                        for cell_key, cell_value in row.items():
+                            if isinstance(cell_value, float) and not isinstance(cell_value, bool):
+                                if cell_value != int(cell_value):
+                                    decimal_locations.append(
+                                        f"Step {step_idx}, Question {question_key}, Grid Row {row_idx}, "
+                                        f"Column '{cell_key}': {cell_value}"
+                                    )
+    
+    # If decimals found, raise error to prevent rollback
+    if decimal_locations:
+        error_msg = (
+            "Cannot rollback to v0: document contains decimal values that would be lost. "
+            "Rollback would truncate these values to integers, causing permanent data loss.\n\n"
+            "Decimal values found:\n"
+        )
+        for location in decimal_locations:
+            error_msg += f"  - {location}\n"
+        error_msg += (
+            "\nTo proceed with rollback, manually remove or update these decimal answers "
+            "in the application, then retry the migration."
+        )
+        raise ValueError(error_msg)
+    
+    # Safe to rollback: convert all floats to integers (should all be whole numbers)
     for step_state in doc.get("steps", []):
         answers = step_state.get("answers", {})
         
         for question_key, answer_value in answers.items():
-            # Handle scalar number answers (root questions)
             if isinstance(answer_value, float) and not isinstance(answer_value, bool):
-                # Convert float to integer by rounding
-                answers[question_key] = int(round(answer_value))
+                answers[question_key] = int(answer_value)
             
-            # Handle grid answers (array of rows)
             elif isinstance(answer_value, list):
                 for row in answer_value:
                     if isinstance(row, dict):
                         for cell_key, cell_value in row.items():
                             if isinstance(cell_value, float) and not isinstance(cell_value, bool):
-                                # Convert float to integer by rounding
-                                row[cell_key] = int(round(cell_value))
+                                row[cell_key] = int(cell_value)
     
     # Update schema version
     doc["schema_version"] = 0
     
     return doc
+
