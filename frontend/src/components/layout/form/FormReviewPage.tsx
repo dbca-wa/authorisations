@@ -462,7 +462,7 @@ const displayDate = (answer: IAnswer) => {
         : <Typography className="text-xs text-[#111]">{dayjs(answer).format('D MMMM YYYY')}</Typography>;
 };
 
-/** Format numeric answer with configured decimal places (0-4). Handles both integer and decimal values. */
+/** Format numeric answer with configured decimal places (0-10, validated up to 10). Handles both integer and decimal values. */
 const displayNumber = (answer: IAnswer, decimalPlaces?: number | null) => {
     if (!isStringAnswer(answer)) {
         console.warn(`Expected number answer but got ${typeof answer}`, answer);

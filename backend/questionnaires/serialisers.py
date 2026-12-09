@@ -51,7 +51,7 @@ class GridQuestionColumnSerialiser(serializers.Serializer):
     )
     decimal_max_places = serializers.IntegerField(
         min_value=0,
-        max_value=4,
+        max_value=10,
         required=False,
         allow_null=True,
     )
@@ -74,7 +74,7 @@ class QuestionConfig(serializers.Serializer):
     
     decimal_max_places = serializers.IntegerField(
         min_value=0,
-        max_value=4,
+        max_value=10,
         required=False,
         allow_null=True,
     )

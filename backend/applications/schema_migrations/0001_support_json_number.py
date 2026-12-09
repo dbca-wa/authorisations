@@ -22,7 +22,7 @@ Backward migration (v1 → v0):
     - Safe to use only immediately after forward migration, before decimal data written
     
 Rationale:
-    - Enables decimal precision for numeric fields (0-4 decimal places via config)
+    - Enables decimal precision for numeric fields (0-10 decimal places via config, validated up to 10)
     - Removes semantic confusion: single numeric type, not dual integer/decimal types
     - Aligns with JSON Schema: number type already includes integers by definition
     - Simpler validation and display logic: one type to handle, not multiple

@@ -2,7 +2,7 @@
 
 This migration adds support for numeric precision configuration via the decimal_max_places
 field. This field controls the number of decimal places allowed for number-type questions
-and grid columns (0-4 decimal places).
+and grid columns (0-10 decimal places, validated up to 10).
 
 Forward transform (v1 → v2):
     Adds decimal_max_places field to question config objects and grid column definitions.
@@ -232,7 +232,7 @@ def target_schema():
     """Return the schema structure for version 2 (with decimal_max_places).
     
     Hard-coded schema snapshot of v2: question configuration and grid columns now include
-    the decimal_max_places field for numeric precision control (0-4 decimal places).
+    the decimal_max_places field for numeric precision control (0-10 decimal places, validated up to 10).
     """
     return {
         "$id": "https://example.com/arrays.schema.json",
@@ -353,7 +353,7 @@ def target_schema():
                             "decimal_max_places": {
                                 "type": ["integer", "null"],
                                 "minimum": 0,
-                                "maximum": 4,
+                                "maximum": 10,
                                 "title": "Decimal places",
                             },
                             "select_options": {
@@ -392,7 +392,7 @@ def target_schema():
                                         "decimal_max_places": {
                                             "type": ["integer", "null"],
                                             "minimum": 0,
-                                            "maximum": 4,
+                                            "maximum": 10,
                                             "title": "Decimal places",
                                         },
                                         "select_options": {
