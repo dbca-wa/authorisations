@@ -33,7 +33,7 @@ import { useDialog } from '../../context/Hooks';
 import { NOT_PROVIDED } from '../../context/Constants';
 import { type PrimitiveType } from "../../context/types/Generic";
 import { Question, type IGridQuestionColumn } from "../../context/types/Questionnaire";
-import { assert, roundToDecimalPlaces } from '../../context/Utils';
+import { assert, roundToDecimalPlaces, formatNumberWithoutPadding } from '../../context/Utils';
 import { HintButton } from '../Common';
 
 // Declare custom props to pass to the footer component
@@ -194,7 +194,7 @@ type NumberEditCellProps = GridRenderEditCellParams & {
  *
  * Features:
  * - Validates non-negative input
- * - Applies rounding immediately for visual feedback
+ * - Applies rounding only on blur (when user leaves the field)
  * - Supports HTML5 step attribute based on decimal_max_places
  */
 const NumberEditCell = ({ 
@@ -205,7 +205,7 @@ const NumberEditCell = ({
     decimalPlaces,
 }: NumberEditCellProps) => {
     const getNumberStep = (decimalPlaces: number | null | undefined): number => {
-        const dp = Math.max(0, Math.min(4, decimalPlaces ?? 0));
+        const dp = Math.max(0, decimalPlaces ?? 0);
         return Math.pow(10, -dp);
     };
 
@@ -219,12 +219,18 @@ const NumberEditCell = ({
         const numValue = input === '' ? null : parseFloat(input);
         // Validate non-negative
         if (numValue !== null && numValue < 0) return;
-        // Apply rounding immediately for visual feedback
-        const rounded = numValue !== null ? roundToDecimalPlaces(numValue, decimalPlaces) : null;
-        api.setEditCellValue({ id, field, value: rounded });
+        // Store the raw value without rounding - rounding happens on blur
+        api.setEditCellValue({ id, field, value: numValue });
     };
 
     const handleBlur = () => {
+        // Apply rounding when user leaves the field
+        if (value !== null && value !== undefined && typeof value === 'number') {
+            const rounded = roundToDecimalPlaces(value, decimalPlaces);
+            if (rounded !== value) {
+                api.setEditCellValue({ id, field, value: rounded });
+            }
+        }
         api.stopCellEditMode({ id, field });
     };
 
@@ -440,14 +446,14 @@ const getHeaders = ({
     /**
      * Format a numeric value with the configured decimal places.
      * Used for displaying numbers in grid cells with proper precision.
+     * Does not pad with zeros - shows the value as-is unless rounding is needed.
      */
     const formatNumber = (value: unknown, decimalPlaces: number | null | undefined): string => {
         if (value === null || value === undefined) return '';
         try {
             const numValue = typeof value === 'string' ? parseFloat(value) : value as number;
             if (isNaN(numValue)) return '';
-            const dp = Math.max(0, Math.min(4, decimalPlaces ?? 0));
-            return numValue.toFixed(dp);
+            return formatNumberWithoutPadding(numValue, decimalPlaces);
         } catch {
             return '';
         }

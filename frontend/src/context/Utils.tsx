@@ -133,6 +133,10 @@ export const formatFileSize = (bytes: number): string => {
 /**
  * Round a numeric value to the configured decimal places.
  * Clamps the decimal places between 0 and 10. Uses standard rounding (round half up).
+ * Uses a double-rounding technique to handle floating-point precision issues:
+ * - First rounds to (dp + 1) decimals
+ * - Then rounds to dp decimals
+ * This ensures 2.445 rounds to 2.45 (not 2.44 due to binary representation).
  * 
  * @param value - The number to round
  * @param decimalPlaces - The number of decimal places (null/undefined defaults to 0)
@@ -141,5 +145,28 @@ export const formatFileSize = (bytes: number): string => {
 export const roundToDecimalPlaces = (value: number, decimalPlaces: number | null | undefined): number => {
     const dp = Math.max(0, Math.min(10, (decimalPlaces ?? 0)));
     const factor = Math.pow(10, dp);
-    return Math.round(value * factor) / factor;
+    const factor10 = Math.pow(10, dp + 1);
+    // Double rounding: first to (dp+1), then to dp
+    // This handles floating-point precision issues gracefully
+    return Math.round(Math.round(value * factor10) / 10) / factor;
+};
+
+/**
+ * Format a numeric value for display without padding zeros.
+ * Only applies rounding if the value exceeds the configured decimal places.
+ * Returns the value as a string without unnecessary trailing zeros.
+ * 
+ * Examples:
+ * - formatNumberWithoutPadding(42, 2) → "42" (no padding needed)
+ * - formatNumberWithoutPadding(2.44, 3) → "2.44" (within precision, no padding)
+ * - formatNumberWithoutPadding(2.445, 2) → "2.45" (rounded down from 3 decimals to 2)
+ * - formatNumberWithoutPadding(2.455, 2) → "2.46" (rounded up from 3 decimals to 2)
+ * 
+ * @param value - The number to format
+ * @param decimalPlaces - Maximum allowed decimal places (null/undefined defaults to 0)
+ * @returns Formatted string without padding
+ */
+export const formatNumberWithoutPadding = (value: number, decimalPlaces: number | null | undefined): string => {
+    const rounded = roundToDecimalPlaces(value, decimalPlaces);
+    return rounded.toString();
 };

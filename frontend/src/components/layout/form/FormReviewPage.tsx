@@ -17,6 +17,7 @@ import { NOT_PROVIDED } from '../../../context/Constants';
 import { useSnackbar } from '../../../context/Hooks';
 import { TurnstileManager } from '../../../context/TurnstileManager';
 import { fireConfettiEffect } from '../../../context/confettiEffect';
+import { formatNumberWithoutPadding } from '../../../context/Utils';
 import type { IAnswer, IApplicationAttachment, IFormAnswers, IGridAnswerRow } from "../../../context/types/Application";
 import type { AsyncVoidAction } from "../../../context/types/Generic";
 import { Question, type IFormSection, type IFormStep, type IGridQuestionColumn, type IQuestion, type IQuestionnaire } from "../../../context/types/Questionnaire";
@@ -478,8 +479,7 @@ const displayNumber = (answer: IAnswer, decimalPlaces?: number | null) => {
             console.warn(`Could not parse number from answer: ${answer}`);
             return <Typography className="text-xs italic text-[#666]">{NOT_PROVIDED}</Typography>;
         }
-        const dp = Math.max(0, Math.min(4, decimalPlaces ?? 0));
-        const formatted = numValue.toFixed(dp);
+        const formatted = formatNumberWithoutPadding(numValue, decimalPlaces);
         return <Typography className="text-xs text-[#111]">{formatted}</Typography>;
     } catch (error) {
         console.warn(`Error formatting number answer: ${answer}`, error);

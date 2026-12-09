@@ -19,8 +19,7 @@ import { HintButton } from "../Common";
  * 10^(-decimal_max_places).
  */
 const getNumberStep = (decimalPlaces: number | null | undefined): string => {
-    const dp = decimalPlaces ?? 0;
-    if (dp < 0 || dp > 4) return "1";
+    const dp = Math.max(0, decimalPlaces ?? 0);
     return Math.pow(10, -dp).toString();
 };
 
