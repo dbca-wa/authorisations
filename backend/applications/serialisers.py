@@ -318,11 +318,37 @@ class ApplicationSerialiser(JsonSchemaSerialiserMixin, serializers.ModelSerializ
 
         return value
 
+    def _apply_defensive_rounding(self, obj, max_decimal_places=10):
+        """Recursively round numeric values to prevent extreme precision.
+
+        This is a defensive measure to ensure numeric values don't exceed
+        a reasonable precision ceiling (default 10 decimal places).
+        Rounding is applied to both root answers and grid row answers.
+
+        Args:
+            obj: Document or nested structure to process
+            max_decimal_places: Maximum allowed decimal places (default 10)
+
+        Returns:
+            The same object structure with numeric values rounded
+        """
+        if isinstance(obj, dict):
+            return {k: self._apply_defensive_rounding(v, max_decimal_places) for k, v in obj.items()}
+        elif isinstance(obj, list):
+            return [self._apply_defensive_rounding(item, max_decimal_places) for item in obj]
+        elif isinstance(obj, float):
+            # Round to max_decimal_places
+            factor = 10 ** max_decimal_places
+            return round(obj * factor) / factor
+        else:
+            return obj
+
     def validate_document(self, value):
         """Validate document schema version and structure.
 
         Enforces that the document has schema_version matching the current
         application schema version (SCHEMA_VERSION from applications.schema).
+        Applies defensive rounding to numeric values to prevent extreme precision.
         """
         # Check status first (original behavior - prevents modification of non-DRAFT applications)
         if self.instance.status != ApplicationStatus.DRAFT:
@@ -336,6 +362,9 @@ class ApplicationSerialiser(JsonSchemaSerialiserMixin, serializers.ModelSerializ
             raise exceptions.ValidationError(
                 f"Schema version mismatch: expected {SCHEMA_VERSION}, got {doc_version}. "
             )
+
+        # Apply defensive rounding to numeric values
+        value = self._apply_defensive_rounding(value, max_decimal_places=10)
 
         # Validate and return with the JSON schema
         schema = get_answers_schema()
