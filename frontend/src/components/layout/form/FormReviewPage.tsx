@@ -325,7 +325,7 @@ const SectionReview = ({
                             displayAnswer = displayDate(answer);
                             break;
                         case "number":
-                            displayAnswer = displayNumber(answer, qObj.config?.decimal_places);
+                            displayAnswer = displayNumber(answer, qObj.config?.decimal_max_places);
                             break;
                         case "select":
                         case "textarea":
@@ -430,7 +430,7 @@ const displayGrid = (question: IQuestion, answer: IAnswer) => {
                                 } else if (col.type === "date") {
                                     displayValue = displayDate(cellValue);
                                 } else if (col.type === "number") {
-                                    displayValue = displayNumber(cellValue, col.decimal_places);
+                                    displayValue = displayNumber(cellValue, col.decimal_max_places);
                                 } else if (cellValue === null || cellValue === undefined || (typeof cellValue === "string" && cellValue.trim() === "")) {
                                     displayValue = <span className="italic text-[#666]">{NOT_PROVIDED}</span>;
                                 } else {

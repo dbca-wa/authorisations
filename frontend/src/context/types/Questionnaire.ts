@@ -67,7 +67,7 @@ export interface IQuestion {
  */
 export interface IQuestionConfig {
     // Numeric precision: number of decimal places (0-4) for number-type questions
-    decimal_places?: number | null;
+    decimal_max_places?: number | null;
     // For select type questions, the list of options to choose from
     select_options?: string[] | null;
     // Grid columns definitions
@@ -88,7 +88,7 @@ export interface IGridQuestionColumn {
     type: string;
     description?: string;
     // Numeric precision: number of decimal places (0-4) for number-type grid columns
-    decimal_places?: number | null;
+    decimal_max_places?: number | null;
     // For select type columns, the list of options to choose from
     select_options?: string[];
 }

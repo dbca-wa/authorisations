@@ -49,7 +49,7 @@ class GridQuestionColumnSerialiser(serializers.Serializer):
     description = serializers.CharField(
         max_length=255, required=False, allow_blank=True
     )
-    decimal_places = serializers.IntegerField(
+    decimal_max_places = serializers.IntegerField(
         min_value=0,
         max_value=4,
         required=False,
@@ -72,7 +72,7 @@ class QuestionConfig(serializers.Serializer):
     into a single nested structure for improved schema clarity.
     """
     
-    decimal_places = serializers.IntegerField(
+    decimal_max_places = serializers.IntegerField(
         min_value=0,
         max_value=4,
         required=False,

@@ -12,11 +12,11 @@ import { HintButton } from "../Common";
 
 
 /**
- * Calculate the HTML5 step attribute value based on decimal_places.
+ * Calculate the HTML5 step attribute value based on decimal_max_places.
  * 
  * For number inputs, the step attribute controls the increment/decrement
  * and helps browsers validate fractional digits. The step value is
- * 10^(-decimal_places).
+ * 10^(-decimal_max_places).
  */
 const getNumberStep = (decimalPlaces: number | null | undefined): string => {
     const dp = decimalPlaces ?? 0;
@@ -41,7 +41,7 @@ export function TextInput({
 
     // For number inputs, derive step and other numeric-specific attributes
     const isNumberType = question.o.type === "number";
-    const decimalPlaces = question.o.config?.decimal_places ?? 0;
+    const decimalPlaces = question.o.config?.decimal_max_places ?? 0;
     const numberProps = isNumberType ? {
         step: getNumberStep(decimalPlaces),
         min: "0", // Non-negative constraint

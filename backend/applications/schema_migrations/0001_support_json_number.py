@@ -212,7 +212,7 @@ def migrate_forward(doc: dict) -> dict:
     Why no data transformation is needed:
         - JSON Schema `number` type accepts integers (42) and floats (3.14) equally
         - All existing integer answers (42, 100, 0, etc.) are valid under `number` type
-        - Precision control is managed by questionnaire config (decimal_places), not type
+        - Precision control is managed by questionnaire config (decimal_max_places), not type
         - No schema validation error will occur for existing integer data in v1
     
     Precondition: document.schema_version is 0

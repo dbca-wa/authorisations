@@ -195,7 +195,7 @@ type NumberEditCellProps = GridRenderEditCellParams & {
  * Features:
  * - Validates non-negative input
  * - Applies rounding immediately for visual feedback
- * - Supports HTML5 step attribute based on decimal_places
+ * - Supports HTML5 step attribute based on decimal_max_places
  */
 const NumberEditCell = ({ 
     id, 
@@ -466,7 +466,7 @@ const getHeaders = ({
         }
         if (column.type === "number") {
             return (params: GridRenderEditCellParams) => 
-                <NumberEditCell {...params} decimalPlaces={column.decimal_places} />;
+                <NumberEditCell {...params} decimalPlaces={column.decimal_max_places} />;
         }
         return undefined;
     };
@@ -480,7 +480,7 @@ const getHeaders = ({
     ): GridColDef['renderCell'] => {
         if (column.type === "number") {
             return (params: GridRenderCellParams) => 
-                formatNumber(params.value, column.decimal_places);
+                formatNumber(params.value, column.decimal_max_places);
         }
         const isColumnTextLike = column.type === "text" || column.type === "textarea" || column.type === "select";
         if (isColumnTextLike) {

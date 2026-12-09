@@ -45,10 +45,10 @@ def _normalise_answer_value(question: dict[str, Any], value: Any) -> str | None:
 
     # Number answers render with configured decimal precision.
     if question_type == "number" and isinstance(value, (int, float)):
-        decimal_places = (question.get("config") or {}).get("decimal_places")
-        if decimal_places is None or decimal_places < 0:
-            decimal_places = 0
-        return f"{value:.{decimal_places}f}"
+        decimal_max_places = (question.get("config") or {}).get("decimal_max_places")
+        if decimal_max_places is None or decimal_max_places < 0:
+            decimal_max_places = 0
+        return f"{value:.{decimal_max_places}f}"
 
     # Date answers render in human-readable format (e.g. "28 October 2026").
     if question_type == "date" and isinstance(value, str):
@@ -94,7 +94,7 @@ def _build_grid_rows(
 
         # Build one cell per column in definition order; normalise each cell value
         # as a simple scalar — grid cells never contain nested files or grids.
-        # Pass full column definition (including decimal_places) for number formatting
+        # Pass full column definition (including decimal_max_places) for number formatting
         cells = [
             _normalise_answer_value(
                 column,
