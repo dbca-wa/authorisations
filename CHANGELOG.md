@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Entries should be concise, single-sentence summaries without excessive technical detail. Focus on the user-facing impact rather than implementation details.
 
+## [1.3.0] - Unreleased
+
+**Requires JSON Schema Migration**
+
+### Added
+
+- **Decimal precision feature:** Added `decimal_max_places` configuration to numeric form fields to enforce automatic rounding of values exceeding the specified decimal places, ensuring consistent numeric handling across all forms and grid rows.
+
 ## [1.2.4] - 2026-11-04
 
 ### Changed
