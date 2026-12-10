@@ -465,20 +465,24 @@ const displayDate = (answer: IAnswer) => {
 
 /** Format numeric answer with configured decimal places (0-10, validated up to 10). Handles both integer and decimal values. */
 const displayNumber = (answer: IAnswer, decimalPlaces?: number | null) => {
-    if (!isStringAnswer(answer)) {
-        console.warn(`Expected number answer but got ${typeof answer}`, answer);
-        return <Typography className="text-xs italic text-[#666]">N/A - invalid answer</Typography>;
-    }
-    if (isEmptyAnswer(answer)) {
+    if (typeof answer === "string" && isEmptyAnswer(answer)) {
         return <Typography className="text-xs italic text-[#666]">{NOT_PROVIDED}</Typography>;
     }
 
     try {
-        const numValue = parseFloat(answer);
-        if (isNaN(numValue)) {
+        let numValue: number | null = null;
+
+        if (typeof answer === "string") {
+            numValue = parseFloat(answer);
+        } else if (typeof answer === "number") {
+            numValue = answer;
+        }
+
+        if (numValue === null || isNaN(numValue)) {
             console.warn(`Could not parse number from answer: ${answer}`);
             return <Typography className="text-xs italic text-[#666]">{NOT_PROVIDED}</Typography>;
         }
+
         const formatted = formatNumberWithoutPadding(numValue, decimalPlaces);
         return <Typography className="text-xs text-[#111]">{formatted}</Typography>;
     } catch (error) {
