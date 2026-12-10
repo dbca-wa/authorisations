@@ -170,3 +170,54 @@ export const formatNumberWithoutPadding = (value: number, decimalPlaces: number 
     const rounded = roundToDecimalPlaces(value, decimalPlaces);
     return rounded.toString();
 };
+
+/**
+ * Calculate the HTML5 step attribute value for number inputs based on current value and max precision.
+ * 
+ * The step size adapts to the current value's precision:
+ * - For 42: step by 1 (integer precision)
+ * - For 42.1: step by 0.1 (tenths)
+ * - For 42.12: step by 0.01 (hundredths)
+ * - For 42.123: step by 0.001 (thousandths, respecting decimal_max_places)
+ * 
+ * This provides intuitive spinner behavior where users expect "up" to increment
+ * at the same precision level as the value they entered.
+ * 
+ * @param currentValue - The current numeric value (can be null/0)
+ * @param maxDecimalPlaces - Maximum allowed decimal places (capped at 10)
+ * @returns Step value as a number suitable for HTML step attribute
+ */
+export const getNumberStep = (
+    currentValue: number | string | null | undefined,
+    maxDecimalPlaces: number | null | undefined
+): number => {
+    const maxDp = Math.max(0, Math.min(10, (maxDecimalPlaces ?? 0)));
+    
+    // If no current value, default to stepping by 1
+    if (currentValue === null || currentValue === undefined || currentValue === '') {
+        return 1;
+    }
+    
+    const numValue = typeof currentValue === 'string' ? parseFloat(currentValue) : currentValue;
+    
+    // If parsing fails or value is 0, default to 1
+    if (isNaN(numValue) || numValue === 0) {
+        return 1;
+    }
+    
+    // Detect decimal places in current value
+    const valueStr = Math.abs(numValue).toString();
+    const decimalIndex = valueStr.indexOf('.');
+    
+    if (decimalIndex === -1) {
+        // Integer value - step by 1
+        return 1;
+    }
+    
+    // Calculate decimal places in the current value
+    const decimalsInValue = valueStr.length - decimalIndex - 1;
+    
+    // Step size is 10^(-decimalsInValue), but capped at max decimal places
+    const stepDecimalPlaces = Math.min(decimalsInValue, maxDp);
+    return Math.pow(10, -stepDecimalPlaces);
+};

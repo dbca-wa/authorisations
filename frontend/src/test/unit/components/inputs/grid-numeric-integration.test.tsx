@@ -9,16 +9,147 @@
  * - Edge cases and user interactions
  */
 
-import { screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { GridInput } from "../../../../components/inputs/grid";
 import { TextInput } from "../../../../components/inputs/text";
+import { getNumberStep } from "../../../../context/Utils";
 import { makeQuestion, renderWithForm } from "./helpers";
 
 describe("Numeric Input Integration Tests - Decimal Rounding Behavior", () => {
+  describe("getNumberStep utility - adaptive step size", () => {
+    it("should return step=1 for integer values", () => {
+      expect(getNumberStep(42, 2)).toBe(1);
+      expect(getNumberStep("314", 3)).toBe(1);
+      expect(getNumberStep(0, 2)).toBe(1);
+    });
+
+    it("should return step=0.1 for values with 1 decimal place", () => {
+      expect(getNumberStep(42.1, 2)).toBe(0.1);
+      expect(getNumberStep("3.5", 3)).toBe(0.1);
+    });
+
+    it("should return step=0.01 for values with 2 decimal places", () => {
+      expect(getNumberStep(42.12, 3)).toBe(0.01);
+      expect(getNumberStep("2.44", 2)).toBe(0.01);
+    });
+
+    it("should return step=0.001 for values with 3 decimal places", () => {
+      expect(getNumberStep(42.123, 3)).toBe(0.001);
+      expect(getNumberStep("1.234", 4)).toBe(0.001);
+    });
+
+    it("should cap step at max decimal places", () => {
+      // Value has 4 decimals but max is 2
+      expect(getNumberStep(42.1234, 2)).toBe(0.01);
+      // Value has 5 decimals but max is 3
+      expect(getNumberStep("1.12345", 3)).toBe(0.001);
+    });
+
+    it("should handle empty/null values by defaulting to step=1", () => {
+      expect(getNumberStep(null, 2)).toBe(1);
+      expect(getNumberStep(undefined, 3)).toBe(1);
+      expect(getNumberStep("", 2)).toBe(1);
+    });
+
+    it("should handle max decimal places capped at 10", () => {
+      // Value has 9 decimals, max is capped at 10, so step = 10^-9
+      expect(getNumberStep(42.123456789, 15)).toBe(Math.pow(10, -9));
+      // Value has 11+ decimals in string form, but capped at 10, so step = 10^-10
+      expect(getNumberStep("42.12345678901", 10)).toBe(Math.pow(10, -10));
+    });
+  });
+
   describe("TextInput - Number field blur rounding", () => {
+    it("should apply precision step to spinner controls for number inputs", async () => {
+      const question = makeQuestion({
+        type: "number",
+        label: "Step Precision",
+        config: { decimal_max_places: 2 },
+      });
+
+      renderWithForm({
+        ui: <TextInput question={question} />,
+      });
+
+      const input = screen.getByLabelText(/Step Precision/) as HTMLInputElement;
+
+      await userEvent.type(input, "2.44");
+      expect(input).toHaveAttribute("step", "0.01");
+
+      input.stepUp();
+      fireEvent.change(input, { target: { value: input.value } });
+
+      expect(input.value).toBe("2.45");
+    });
+
+    it("should step by 1 for integer values", async () => {
+      const question = makeQuestion({
+        type: "number",
+        label: "Integer Step",
+        config: { decimal_max_places: 3 },
+      });
+
+      renderWithForm({
+        ui: <TextInput question={question} />,
+      });
+
+      const input = screen.getByLabelText(/Integer Step/) as HTMLInputElement;
+
+      await userEvent.type(input, "42");
+      expect(input).toHaveAttribute("step", "1");
+
+      input.stepUp();
+      fireEvent.change(input, { target: { value: input.value } });
+
+      expect(input.value).toBe("43");
+    });
+
+    it("should step by 0.1 for values with 1 decimal place", async () => {
+      const question = makeQuestion({
+        type: "number",
+        label: "Decimal One",
+        config: { decimal_max_places: 3 },
+      });
+
+      renderWithForm({
+        ui: <TextInput question={question} />,
+      });
+
+      const input = screen.getByLabelText(/Decimal One/) as HTMLInputElement;
+
+      await userEvent.type(input, "42.1");
+      expect(input).toHaveAttribute("step", "0.1");
+
+      input.stepUp();
+      fireEvent.change(input, { target: { value: input.value } });
+
+      expect(input.value).toBe("42.2");
+    });
+
+    it("should step correctly on down arrow", async () => {
+      const question = makeQuestion({
+        type: "number",
+        label: "Step Down",
+        config: { decimal_max_places: 2 },
+      });
+
+      renderWithForm({
+        ui: <TextInput question={question} />,
+      });
+
+      const input = screen.getByLabelText(/Step Down/) as HTMLInputElement;
+
+      await userEvent.type(input, "42.5");
+      input.stepDown();
+      fireEvent.change(input, { target: { value: input.value } });
+
+      expect(input.value).toBe("42.4");
+    });
+
+
     it("should round 2.445 to 2.45 when user blurs the field (not during typing)", async () => {
       const question = makeQuestion({
         type: "number",
@@ -169,6 +300,118 @@ describe("Numeric Input Integration Tests - Decimal Rounding Behavior", () => {
   });
 
   describe("GridInput - NumberEditCell blur rounding behavior", () => {
+    it("should apply precision step to grid number spinner controls", async () => {
+      const user = userEvent.setup();
+      const question = makeQuestion({
+        type: "grid",
+        label: "Grid Step Precision",
+        config: {
+          grid_columns: [
+            { label: "Value", type: "number", decimal_max_places: 2 },
+          ],
+        },
+      });
+      const onSubmit = vi.fn();
+
+      renderWithForm({
+        ui: <GridInput question={question} />,
+        onSubmit,
+        defaultValues: {
+          0: {
+            "0-0": [{ Value: 2.44 }],
+          },
+        },
+      });
+
+      await user.click(screen.getByRole("button", { name: "Edit" }));
+      const input = screen.getByRole("spinbutton") as HTMLInputElement;
+      expect(input).toHaveAttribute("step", "0.01");
+
+      input.stepUp();
+      fireEvent.change(input, { target: { value: input.value } });
+
+      await user.click(screen.getByRole("button", { name: "Save" }));
+      await user.click(screen.getByRole("button", { name: "Submit" }));
+
+      const submitted = onSubmit.mock.calls[0][0];
+      expect(submitted["0"]["0-0"][0].Value).toBe(2.45);
+    });
+
+    it("should step by 1 for grid integer values with multi-decimal max", async () => {
+      const user = userEvent.setup();
+      const question = makeQuestion({
+        type: "grid",
+        label: "Grid Integer Step",
+        config: {
+          grid_columns: [
+            { label: "Count", type: "number", decimal_max_places: 3 },
+          ],
+        },
+      });
+      const onSubmit = vi.fn();
+
+      renderWithForm({
+        ui: <GridInput question={question} />,
+        onSubmit,
+        defaultValues: {
+          0: {
+            "0-0": [{ Count: 42 }],
+          },
+        },
+      });
+
+      await user.click(screen.getByRole("button", { name: "Edit" }));
+      const input = screen.getByRole("spinbutton") as HTMLInputElement;
+      expect(input).toHaveAttribute("step", "1");
+
+      input.stepUp();
+      fireEvent.change(input, { target: { value: input.value } });
+
+      await user.click(screen.getByRole("button", { name: "Save" }));
+      await user.click(screen.getByRole("button", { name: "Submit" }));
+
+      const submitted = onSubmit.mock.calls[0][0];
+      expect(submitted["0"]["0-0"][0].Count).toBe(43);
+    });
+
+    it("should step by 0.1 for grid values with 1 decimal", async () => {
+      const user = userEvent.setup();
+      const question = makeQuestion({
+        type: "grid",
+        label: "Grid Decimal Step",
+        config: {
+          grid_columns: [
+            { label: "Value", type: "number", decimal_max_places: 3 },
+          ],
+        },
+      });
+      const onSubmit = vi.fn();
+
+      renderWithForm({
+        ui: <GridInput question={question} />,
+        onSubmit,
+        defaultValues: {
+          0: {
+            "0-0": [{ Value: 42.1 }],
+          },
+        },
+      });
+
+      await user.click(screen.getByRole("button", { name: "Edit" }));
+      const input = screen.getByRole("spinbutton") as HTMLInputElement;
+      expect(input).toHaveAttribute("step", "0.1");
+
+      input.stepUp();
+      fireEvent.change(input, { target: { value: input.value } });
+
+      await user.click(screen.getByRole("button", { name: "Save" }));
+      await user.click(screen.getByRole("button", { name: "Submit" }));
+
+      const submitted = onSubmit.mock.calls[0][0];
+      expect(submitted["0"]["0-0"][0].Value).toBe(42.2);
+    });
+
+
     it("should round value when user leaves a grid cell (blur event)", async () => {
       const question = makeQuestion({
         type: "grid",

@@ -33,7 +33,7 @@ import { useDialog } from '../../context/Hooks';
 import { NOT_PROVIDED } from '../../context/Constants';
 import { type PrimitiveType } from "../../context/types/Generic";
 import { Question, type IGridQuestionColumn } from "../../context/types/Questionnaire";
-import { assert, roundToDecimalPlaces, formatNumberWithoutPadding } from '../../context/Utils';
+import { assert, roundToDecimalPlaces, formatNumberWithoutPadding, getNumberStep } from '../../context/Utils';
 import { HintButton } from '../Common';
 
 // Declare custom props to pass to the footer component
@@ -204,18 +204,16 @@ const NumberEditCell = ({
     api,
     decimalPlaces,
 }: NumberEditCellProps) => {
-    const getNumberStep = (decimalPlaces: number | null | undefined): number => {
-        const dp = Math.max(0, decimalPlaces ?? 0);
-        return Math.pow(10, -dp);
-    };
+    const [currentValue, setCurrentValue] = React.useState<string>(value?.toString() ?? '');
 
-    const numberProps = {
-        step: getNumberStep(decimalPlaces),
-        min: "0",
+    const numberInputProps = {
+        step: getNumberStep(currentValue || value, decimalPlaces),
+        min: 0,
     };
 
     const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
         const input = e.target.value;
+        setCurrentValue(input);
         const numValue = input === '' ? null : parseFloat(input);
         // Validate non-negative
         if (numValue !== null && numValue < 0) return;
@@ -243,7 +241,7 @@ const NumberEditCell = ({
             autoFocus
             fullWidth
             size="small"
-            {...numberProps}
+            slotProps={{ htmlInput: numberInputProps }}
         />
     );
 };

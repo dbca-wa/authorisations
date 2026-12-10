@@ -3,25 +3,13 @@ import Box from "@mui/material/Box";
 import FormHelperText from "@mui/material/FormHelperText";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
+import React from "react";
 
 import { Controller } from "react-hook-form";
 import { ERROR_MSG } from "../../context/Constants";
 import { Question } from "../../context/types/Questionnaire";
-import { roundToDecimalPlaces } from "../../context/Utils";
+import { roundToDecimalPlaces, getNumberStep } from "../../context/Utils";
 import { HintButton } from "../Common";
-
-
-/**
- * Calculate the HTML5 step attribute value based on decimal_max_places.
- * 
- * For number inputs, the step attribute controls the increment/decrement
- * and helps browsers validate fractional digits. The step value is
- * 10^(-decimal_max_places).
- */
-const getNumberStep = (decimalPlaces: number | null | undefined): string => {
-    const dp = Math.max(0, decimalPlaces ?? 0);
-    return Math.pow(10, -dp).toString();
-};
 
 
 export function TextInput({
@@ -41,10 +29,12 @@ export function TextInput({
     // For number inputs, derive step and other numeric-specific attributes
     const isNumberType = question.o.type === "number";
     const decimalPlaces = question.o.config?.decimal_max_places ?? 0;
-    const numberProps = isNumberType ? {
-        step: getNumberStep(decimalPlaces),
-        min: "0", // Non-negative constraint
-    } : {};
+    const [currentValue, setCurrentValue] = React.useState<string>("");
+    
+    const numberInputProps = isNumberType ? {
+        step: getNumberStep(currentValue || undefined, decimalPlaces),
+        min: 0, // Non-negative constraint
+    } : undefined;
 
     return <Controller
         name={question.key}
@@ -77,6 +67,13 @@ export function TextInput({
                     error={fieldState.invalid}
                     variant="outlined"
                     fullWidth
+                    slotProps={{ htmlInput: numberInputProps }}
+                    onChange={(e) => {
+                        field.onChange(e);
+                        if (isNumberType) {
+                            setCurrentValue(e.target.value);
+                        }
+                    }}
                     onBlur={() => {
                         field.onBlur();
                         
@@ -93,8 +90,6 @@ export function TextInput({
                             field.onChange(field.value.trim());
                         }
                     }}
-                    // Spread numeric-specific props for number inputs
-                    {...numberProps}
                     // Spread the conditional textarea props here
                     {...textAreaProps}
                 />
