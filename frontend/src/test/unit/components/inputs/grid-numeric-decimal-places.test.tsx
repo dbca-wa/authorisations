@@ -25,4 +25,8 @@ describe("roundToDecimalPlaces", () => {
     it("clamps precision to the validated range", () => {
         expect(roundToDecimalPlaces(1.123456789012, 15)).toBe(1.123456789);
     });
+
+    it("preserves finite values when exponent shifting would overflow", () => {
+        expect(roundToDecimalPlaces(1e308, 2)).toBe(1e308);
+    });
 });

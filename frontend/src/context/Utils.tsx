@@ -146,6 +146,8 @@ export const roundToDecimalPlaces = (value: number, decimalPlaces: number | null
 
     const [coefficient, exponent = "0"] = value.toString().split("e");
     const shifted = Number(`${coefficient}e${Number(exponent) + dp}`);
+    if (!Number.isFinite(shifted)) return value;
+
     const rounded = Math.round(shifted);
     const [roundedCoefficient, roundedExponent = "0"] = rounded.toString().split("e");
     return Number(`${roundedCoefficient}e${Number(roundedExponent) - dp}`);
