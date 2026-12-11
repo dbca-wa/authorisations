@@ -43,18 +43,9 @@ def _normalise_answer_value(question: dict[str, Any], value: Any) -> str | None:
     if value is None or value == "":
         return None
 
-    # Number answers render with configured decimal precision.
+    # Number answers render as raw values (rounding is done on frontend before sending to backend).
     if question_type == "number" and isinstance(value, (int, float)):
-        # Support both formats:
-        # 1. Nested in config: question.get("config", {}).get("decimal_max_places")
-        # 2. Direct on question: question.get("decimal_max_places")
-        # This handles both top-level questions and grid column definitions
-        decimal_max_places = (question.get("config") or {}).get("decimal_max_places")
-        if decimal_max_places is None:
-            decimal_max_places = question.get("decimal_max_places")
-        if decimal_max_places is None or decimal_max_places < 0:
-            decimal_max_places = 0
-        return f"{value:.{decimal_max_places}f}"
+        return str(value)
 
     # Date answers render in human-readable format (e.g. "28 October 2026").
     if question_type == "date" and isinstance(value, str):

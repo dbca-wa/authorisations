@@ -12,11 +12,14 @@ import { roundToDecimalPlaces, getNumberStep } from "../../context/Utils";
 import { HintButton } from "../Common";
 
 
-export function TextInput({
+/**
+ * Render a text or numeric form field and normalise numeric answers at the input boundary.
+ */
+export const TextInput = ({
     question,
 }: {
     question: Readonly<Question>,
-}) {
+}) => {
 
     // Define textarea-specific props conditionally. If the type is not 'textarea',
     // this will be an empty object, and spreading it will do nothing.
@@ -74,15 +77,18 @@ export function TextInput({
                             setCurrentValue(e.target.value);
                         }
                     }}
-                    onBlur={() => {
+                    onBlur={(event) => {
                         field.onBlur();
                         
-                        // For number inputs: apply rounding and show the rounded value
-                        if (isNumberType && field.value) {
-                            const num = parseFloat(field.value);
-                            if (!isNaN(num)) {
-                                const rounded = roundToDecimalPlaces(num, decimalPlaces);
-                                field.onChange(rounded);
+                        // Persist the corrected number in form state so every later surface receives it unchanged.
+                        if (isNumberType) {
+                            if (event.currentTarget.value !== "") {
+                                const enteredValue = Number(event.currentTarget.value);
+                                if (!Number.isNaN(enteredValue)) {
+                                    const roundedValue = roundToDecimalPlaces(enteredValue, decimalPlaces);
+                                    setCurrentValue(String(roundedValue));
+                                    field.onChange(roundedValue);
+                                }
                             }
                         }
                         // For text inputs: trim whitespace
@@ -106,4 +112,4 @@ export function TextInput({
             </Box>
         )}
     />
-}
+};

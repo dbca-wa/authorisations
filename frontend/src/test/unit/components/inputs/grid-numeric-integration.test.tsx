@@ -15,6 +15,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { GridInput } from "../../../../components/inputs/grid";
 import { TextInput } from "../../../../components/inputs/text";
+import type { IFormAnswers } from "../../../../context/types/Application";
 import { getNumberStep } from "../../../../context/Utils";
 import { makeQuestion, renderWithForm } from "./helpers";
 
@@ -693,6 +694,247 @@ describe("Numeric Input Integration Tests - Decimal Rounding Behavior", () => {
 
       await waitFor(() => {
         expect(input.value).toBe("2.45");
+      });
+    });
+  });
+
+  describe("Decimal Rounding - Form State Storage", () => {
+    /**
+     * These tests verify that raw entered values are rounded AND stored in form state.
+     * These assertions verify the value written to the form model, rather than only its rendered form.
+     */
+
+    it("TextInput rounds 42.11223344 with dp=3 in form state", async () => {
+      const user = userEvent.setup();
+      const question = makeQuestion({
+        label: "Concentration",
+        type: "number",
+        config: { decimal_max_places: 3 },
+      });
+
+      const submittedData = {} as IFormAnswers;
+      const handleSubmit = vi.fn((data) => Object.assign(submittedData, data));
+
+      renderWithForm({
+        ui: <TextInput question={question} />,
+        onSubmit: handleSubmit,
+      });
+
+      const input = screen.getByLabelText("1. Concentration") as HTMLInputElement;
+
+      await user.type(input, "42.11223344");
+      expect(input.value).toBe("42.11223344");
+
+      await user.click(document.body);
+
+      await waitFor(() => {
+        expect(input.value).toBe("42.112");
+      });
+
+      await user.click(screen.getByRole("button", { name: "Submit" }));
+
+      await waitFor(() => {
+        expect(handleSubmit).toHaveBeenCalled();
+        expect(submittedData[0]["0-0"]).toBe(42.112);
+      });
+    });
+
+    it("TextInput rounds 2.445 with dp=2 in form state", async () => {
+      const user = userEvent.setup();
+      const question = makeQuestion({
+        label: "Dose Rate",
+        type: "number",
+        config: { decimal_max_places: 2 },
+      });
+
+      const submittedData = {} as IFormAnswers;
+      const handleSubmit = vi.fn((data) => Object.assign(submittedData, data));
+
+      renderWithForm({
+        ui: <TextInput question={question} />,
+        onSubmit: handleSubmit,
+      });
+
+      const input = screen.getByLabelText("1. Dose Rate") as HTMLInputElement;
+
+      await user.type(input, "2.445");
+      await user.click(document.body);
+
+      await waitFor(() => {
+        expect(input.value).toBe("2.45");
+      });
+
+      await user.click(screen.getByRole("button", { name: "Submit" }));
+
+      await waitFor(() => {
+        expect(handleSubmit).toHaveBeenCalled();
+        expect(submittedData[0]["0-0"]).toBe(2.45);
+      });
+    });
+
+    it("TextInput keeps integer 42 with dp=3 unpadded in form state", async () => {
+      const user = userEvent.setup();
+      const question = makeQuestion({
+        label: "Drug Dose",
+        type: "number",
+        config: { decimal_max_places: 3 },
+      });
+
+      const submittedData = {} as IFormAnswers;
+      const handleSubmit = vi.fn((data) => Object.assign(submittedData, data));
+
+      renderWithForm({
+        ui: <TextInput question={question} />,
+        onSubmit: handleSubmit,
+      });
+
+      const input = screen.getByLabelText("1. Drug Dose") as HTMLInputElement;
+
+      await user.type(input, "42");
+      await user.click(document.body);
+
+      await waitFor(() => {
+        expect(input.value).toBe("42");
+      });
+
+      await user.click(screen.getByRole("button", { name: "Submit" }));
+
+      await waitFor(() => {
+        expect(handleSubmit).toHaveBeenCalled();
+        expect(submittedData[0]["0-0"]).toBe(42);
+      });
+    });
+
+    it("GridInput rounds 42.11223344 with dp=3 in form state", async () => {
+      const user = userEvent.setup();
+      const question = makeQuestion({
+        type: "grid",
+        label: "Concentration Grid",
+        config: {
+          grid_columns: [
+            { label: "Concentration", type: "number", decimal_max_places: 3 },
+          ],
+        },
+      });
+
+      const submittedData = {} as IFormAnswers;
+      const handleSubmit = vi.fn((data) => Object.assign(submittedData, data));
+
+      renderWithForm({
+        ui: <GridInput question={question} />,
+        onSubmit: handleSubmit,
+        defaultValues: {
+          0: {
+            "0-0": [{ Concentration: 0 }],
+          },
+        },
+      });
+
+      await user.click(screen.getByRole("button", { name: "Edit" }));
+      const input = screen.getByRole("spinbutton") as HTMLInputElement;
+
+      await user.clear(input);
+      await user.type(input, "42.11223344");
+      expect(input.value).toBe("42.11223344");
+
+      await user.click(screen.getByRole("button", { name: "Save" }));
+      await user.click(screen.getByRole("button", { name: "Submit" }));
+
+      await waitFor(() => {
+        expect(handleSubmit).toHaveBeenCalled();
+        expect(submittedData).toEqual({
+          0: {
+            "0-0": [{ Concentration: 42.112 }],
+          },
+        });
+      });
+    });
+
+    it("GridInput rounds 2.445 with dp=2 in form state", async () => {
+      const user = userEvent.setup();
+      const question = makeQuestion({
+        type: "grid",
+        label: "Dose Rate Grid",
+        config: {
+          grid_columns: [
+            { label: "Dose Rate", type: "number", decimal_max_places: 2 },
+          ],
+        },
+      });
+
+      const submittedData = {} as IFormAnswers;
+      const handleSubmit = vi.fn((data) => Object.assign(submittedData, data));
+
+      renderWithForm({
+        ui: <GridInput question={question} />,
+        onSubmit: handleSubmit,
+        defaultValues: {
+          0: {
+            "0-0": [{ "Dose Rate": 0 }],
+          },
+        },
+      });
+
+      await user.click(screen.getByRole("button", { name: "Edit" }));
+      const input = screen.getByRole("spinbutton") as HTMLInputElement;
+
+      await user.clear(input);
+      await user.type(input, "2.445");
+
+      await user.click(screen.getByRole("button", { name: "Save" }));
+      await user.click(screen.getByRole("button", { name: "Submit" }));
+
+      await waitFor(() => {
+        expect(handleSubmit).toHaveBeenCalled();
+        expect(submittedData).toEqual({
+          0: {
+            "0-0": [{ "Dose Rate": 2.45 }],
+          },
+        });
+      });
+    });
+
+    it("GridInput keeps 42 with dp=3 unpadded in form state", async () => {
+      const user = userEvent.setup();
+      const question = makeQuestion({
+        type: "grid",
+        label: "Drug Dose Grid",
+        config: {
+          grid_columns: [
+            { label: "Drug Dose", type: "number", decimal_max_places: 3 },
+          ],
+        },
+      });
+
+      const submittedData = {} as IFormAnswers;
+      const handleSubmit = vi.fn((data) => Object.assign(submittedData, data));
+
+      renderWithForm({
+        ui: <GridInput question={question} />,
+        onSubmit: handleSubmit,
+        defaultValues: {
+          0: {
+            "0-0": [{ "Drug Dose": 0 }],
+          },
+        },
+      });
+
+      await user.click(screen.getByRole("button", { name: "Edit" }));
+      const input = screen.getByRole("spinbutton") as HTMLInputElement;
+
+      await user.clear(input);
+      await user.type(input, "42");
+
+      await user.click(screen.getByRole("button", { name: "Save" }));
+      await user.click(screen.getByRole("button", { name: "Submit" }));
+
+      await waitFor(() => {
+        expect(handleSubmit).toHaveBeenCalled();
+        expect(submittedData).toEqual({
+          0: {
+            "0-0": [{ "Drug Dose": 42 }],
+          },
+        });
       });
     });
   });

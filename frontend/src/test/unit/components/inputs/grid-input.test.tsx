@@ -521,4 +521,146 @@ describe("GridInput", () => {
 
     expect(screen.getByText(shortText)).toBeInTheDocument();
   });
+
+  describe("Grid numeric columns - Decimal rounding and form state storage", () => {
+    it("renders the stored numeric value without display-time rounding", () => {
+      const question = makeQuestion({
+        type: "grid",
+        label: "Measurements",
+        config: {
+          grid_columns: [
+            { label: "Value", type: "number", decimal_max_places: 3 },
+          ],
+        },
+      });
+
+      renderWithForm({
+        ui: <GridInput question={question} />,
+        defaultValues: {
+          0: {
+            "0-0": [{ Value: 42.11223344 }],
+          },
+        },
+      });
+
+      expect(screen.getByText("42.11223344")).toBeInTheDocument();
+    });
+
+    it("rounds a grid numeric cell before storing it in form state", async () => {
+      const user = userEvent.setup();
+      const question = makeQuestion({
+        type: "grid",
+        label: "Measurements",
+        config: {
+          grid_columns: [
+            { label: "Value", type: "number", decimal_max_places: 3 },
+          ],
+        },
+      });
+
+      const handleSubmit = vi.fn();
+
+      renderWithForm({
+        ui: <GridInput question={question} />,
+        onSubmit: handleSubmit,
+      });
+
+      await user.click(screen.getByRole("button", { name: "Add Record" }));
+
+      const inputs = screen.queryAllByRole("spinbutton");
+      expect(inputs.length).toBeGreaterThan(0);
+      const input = inputs[0] as HTMLInputElement;
+
+      await user.type(input, "42.11223344");
+      expect(input.value).toBe("42.11223344");
+
+      await user.click(screen.getByRole("button", { name: "Save" }));
+
+      await user.click(screen.getByRole("button", { name: "Submit" }));
+
+      await waitFor(() => {
+        expect(handleSubmit).toHaveBeenCalledWith({
+          0: {
+            "0-0": [{ Value: 42.112 }],
+          },
+        });
+      });
+    });
+
+    it("uses standard rounding for a grid numeric cell", async () => {
+      const user = userEvent.setup();
+      const question = makeQuestion({
+        type: "grid",
+        label: "Precision Test",
+        config: {
+          grid_columns: [
+            { label: "Value", type: "number", decimal_max_places: 2 },
+          ],
+        },
+      });
+
+      const handleSubmit = vi.fn();
+
+      renderWithForm({
+        ui: <GridInput question={question} />,
+        onSubmit: handleSubmit,
+      });
+
+      await user.click(screen.getByRole("button", { name: "Add Record" }));
+
+      const inputs = screen.queryAllByRole("spinbutton");
+      const input = inputs[0] as HTMLInputElement;
+
+      await user.type(input, "2.445");
+      await user.click(screen.getByRole("button", { name: "Save" }));
+
+      await user.click(screen.getByRole("button", { name: "Submit" }));
+
+      await waitFor(() => {
+        expect(handleSubmit).toHaveBeenCalledWith({
+          0: {
+            "0-0": [{ Value: 2.45 }],
+          },
+        });
+      });
+    });
+
+    it("stores an integer grid value without decimal padding", async () => {
+      const user = userEvent.setup();
+      const question = makeQuestion({
+        type: "grid",
+        label: "Integer Test",
+        config: {
+          grid_columns: [
+            { label: "Count", type: "number", decimal_max_places: 3 },
+          ],
+        },
+      });
+
+      const handleSubmit = vi.fn();
+
+      renderWithForm({
+        ui: <GridInput question={question} />,
+        onSubmit: handleSubmit,
+      });
+
+      await user.click(screen.getByRole("button", { name: "Add Record" }));
+
+      const inputs = screen.queryAllByRole("spinbutton");
+      const input = inputs[0] as HTMLInputElement;
+
+      await user.type(input, "42");
+      await user.click(screen.getByRole("button", { name: "Save" }));
+
+      await user.click(screen.getByRole("button", { name: "Submit" }));
+
+      await waitFor(() => {
+        expect(handleSubmit).toHaveBeenCalledWith({
+          0: {
+            "0-0": [{ Count: 42 }],
+          },
+        });
+      });
+    });
+  });
 });

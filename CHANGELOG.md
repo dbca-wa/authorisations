@@ -13,7 +13,7 @@ Entries should be concise, single-sentence summaries without excessive technical
 
 ### Added
 
-- **Decimal precision feature:** Added `decimal_max_places` configuration to numeric form fields to enforce automatic rounding of values exceeding the specified decimal places, ensuring consistent numeric handling across all forms and grid rows.
+- **Decimal precision feature:** Added `decimal_max_places` configuration to numeric form fields so entered values are rounded once at the input boundary and remain consistent across forms, grid rows, review pages, and PDFs.
 
 ## [1.2.4] - 2026-11-04
 

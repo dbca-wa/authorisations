@@ -17,7 +17,6 @@ import { NOT_PROVIDED } from '../../../context/Constants';
 import { useSnackbar } from '../../../context/Hooks';
 import { TurnstileManager } from '../../../context/TurnstileManager';
 import { fireConfettiEffect } from '../../../context/confettiEffect';
-import { formatNumberWithoutPadding } from '../../../context/Utils';
 import type { IAnswer, IApplicationAttachment, IFormAnswers, IGridAnswerRow } from "../../../context/types/Application";
 import type { AsyncVoidAction } from "../../../context/types/Generic";
 import { Question, type IFormSection, type IFormStep, type IGridQuestionColumn, type IQuestion, type IQuestionnaire } from "../../../context/types/Questionnaire";
@@ -326,7 +325,7 @@ const SectionReview = ({
                             displayAnswer = displayDate(answer);
                             break;
                         case "number":
-                            displayAnswer = displayNumber(answer, qObj.config?.decimal_max_places);
+                            displayAnswer = displayNumber(answer);
                             break;
                         case "select":
                         case "textarea":
@@ -431,7 +430,7 @@ const displayGrid = (question: IQuestion, answer: IAnswer) => {
                                 } else if (col.type === "date") {
                                     displayValue = displayDate(cellValue);
                                 } else if (col.type === "number") {
-                                    displayValue = displayNumber(cellValue, col.decimal_max_places);
+                                    displayValue = displayNumber(cellValue);
                                 } else if (cellValue === null || cellValue === undefined || (typeof cellValue === "string" && cellValue.trim() === "")) {
                                     displayValue = <span className="italic text-[#666]">{NOT_PROVIDED}</span>;
                                 } else {
@@ -463,32 +462,18 @@ const displayDate = (answer: IAnswer) => {
         : <Typography className="text-xs text-[#111]">{dayjs(answer).format('D MMMM YYYY')}</Typography>;
 };
 
-/** Format numeric answer with configured decimal places (0-10, validated up to 10). Handles both integer and decimal values. */
-const displayNumber = (answer: IAnswer, decimalPlaces?: number | null) => {
+/** Display the canonical numeric answer without applying additional rounding or padding. */
+const displayNumber = (answer: IAnswer) => {
     if (typeof answer === "string" && isEmptyAnswer(answer)) {
         return <Typography className="text-xs italic text-[#666]">{NOT_PROVIDED}</Typography>;
     }
 
-    try {
-        let numValue: number | null = null;
-
-        if (typeof answer === "string") {
-            numValue = parseFloat(answer);
-        } else if (typeof answer === "number") {
-            numValue = answer;
-        }
-
-        if (numValue === null || isNaN(numValue)) {
-            console.warn(`Could not parse number from answer: ${answer}`);
-            return <Typography className="text-xs italic text-[#666]">{NOT_PROVIDED}</Typography>;
-        }
-
-        const formatted = formatNumberWithoutPadding(numValue, decimalPlaces);
-        return <Typography className="text-xs text-[#111]">{formatted}</Typography>;
-    } catch (error) {
-        console.warn(`Error formatting number answer: ${answer}`, error);
+    if (typeof answer !== "number" && typeof answer !== "string") {
+        console.warn(`Expected number answer but got ${typeof answer}`, answer);
         return <Typography className="text-xs italic text-[#666]">{NOT_PROVIDED}</Typography>;
     }
+
+    return <Typography className="text-xs text-[#111]">{String(answer)}</Typography>;
 };
 
 /** Format string answer (text, textarea, select) for display, handling empty values and preserving line breaks. */

@@ -33,7 +33,7 @@ import { useDialog } from '../../context/Hooks';
 import { NOT_PROVIDED } from '../../context/Constants';
 import { type PrimitiveType } from "../../context/types/Generic";
 import { Question, type IGridQuestionColumn } from "../../context/types/Questionnaire";
-import { assert, roundToDecimalPlaces, formatNumberWithoutPadding, getNumberStep } from '../../context/Utils';
+import { assert, roundToDecimalPlaces, getNumberStep } from '../../context/Utils';
 import { HintButton } from '../Common';
 
 // Declare custom props to pass to the footer component
@@ -211,22 +211,25 @@ const NumberEditCell = ({
         min: 0,
     };
 
+    /** Keep the grid edit model in sync while preserving the text needed for precision controls. */
     const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
         const input = e.target.value;
         setCurrentValue(input);
         const numValue = input === '' ? null : parseFloat(input);
         // Validate non-negative
         if (numValue !== null && numValue < 0) return;
-        // Store the raw value without rounding - rounding happens on blur
+        // The blur boundary replaces this temporary entry with the canonical numeric value.
         api.setEditCellValue({ id, field, value: numValue });
     };
 
+    /** Replace the edit model with the rounded number before leaving edit mode. */
     const handleBlur = () => {
-        // Apply rounding when user leaves the field
-        if (value !== null && value !== undefined && typeof value === 'number') {
-            const rounded = roundToDecimalPlaces(value, decimalPlaces);
-            if (rounded !== value) {
-                api.setEditCellValue({ id, field, value: rounded });
+        if (currentValue !== '') {
+            const enteredValue = Number(currentValue);
+            if (!Number.isNaN(enteredValue) && enteredValue >= 0) {
+                const roundedValue = roundToDecimalPlaces(enteredValue, decimalPlaces);
+                setCurrentValue(String(roundedValue));
+                api.setEditCellValue({ id, field, value: roundedValue });
             }
         }
         api.stopCellEditMode({ id, field });
@@ -442,22 +445,6 @@ const getHeaders = ({
     handleCancelClick: (id: GridRowId) => () => void;
 }): GridColDef[] => {
     /**
-     * Format a numeric value with the configured decimal places.
-     * Used for displaying numbers in grid cells with proper precision.
-     * Does not pad with zeros - shows the value as-is unless rounding is needed.
-     */
-    const formatNumber = (value: unknown, decimalPlaces: number | null | undefined): string => {
-        if (value === null || value === undefined) return '';
-        try {
-            const numValue = typeof value === 'string' ? parseFloat(value) : value as number;
-            if (isNaN(numValue)) return '';
-            return formatNumberWithoutPadding(numValue, decimalPlaces);
-        } catch {
-            return '';
-        }
-    };
-
-    /**
      * Get the appropriate render function for editing a grid cell based on column type.
      * Handles textarea (dialog) and number (inline with precision) edits.
      */
@@ -483,8 +470,9 @@ const getHeaders = ({
         column: IGridQuestionColumn
     ): GridColDef['renderCell'] => {
         if (column.type === "number") {
-            return (params: GridRenderCellParams) => 
-                formatNumber(params.value, column.decimal_max_places);
+            return (params: GridRenderCellParams) => (
+                params.value === null || params.value === undefined ? "" : String(params.value)
+            );
         }
         const isColumnTextLike = column.type === "text" || column.type === "textarea" || column.type === "select";
         if (isColumnTextLike) {

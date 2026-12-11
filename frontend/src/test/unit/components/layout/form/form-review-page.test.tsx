@@ -356,6 +356,63 @@ describe("FormReviewPage", () => {
     });
   });
 
+  describe("numeric display", () => {
+    const numericQuestionnaire: IQuestionnaire = {
+      schema_version: "2025.07-1",
+      steps: [
+        {
+          title: "Measurements",
+          description: "",
+          sections: [
+            {
+              title: "Values",
+              description: "",
+              questions: [
+                {
+                  label: "Root concentration",
+                  type: "number",
+                  is_required: false,
+                  config: { decimal_max_places: 3 },
+                },
+                {
+                  label: "Grid concentrations",
+                  type: "grid",
+                  is_required: false,
+                  config: {
+                    grid_columns: [
+                      {
+                        label: "Concentration",
+                        type: "number",
+                        decimal_max_places: 3,
+                      },
+                    ],
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+
+    it("displays stored root and grid numeric values without additional rounding", () => {
+      renderWithForm({
+        defaultValues: {
+          0: {
+            "0-0": 42.11223344,
+            "0-1": [{ Concentration: 7.456789 }],
+          },
+        },
+        userCanEdit: false,
+        setUserCanEdit: vi.fn(),
+        questionnaireOverride: numericQuestionnaire,
+      });
+
+      expect(screen.getByText("42.11223344")).toBeInTheDocument();
+      expect(screen.getByText("7.456789")).toBeInTheDocument();
+    });
+  });
+
   describe("dependent question visibility", () => {
     const dependentQuestionnaire: IQuestionnaire = {
       schema_version: "2025.07-1",
