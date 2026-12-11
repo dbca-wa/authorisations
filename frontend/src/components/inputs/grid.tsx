@@ -32,8 +32,8 @@ import { v6 as uuidv6 } from 'uuid';
 import { useDialog } from '../../context/Hooks';
 import { NOT_PROVIDED } from '../../context/Constants';
 import { type PrimitiveType } from "../../context/types/Generic";
-import { Question } from "../../context/types/Questionnaire";
-import { assert } from '../../context/Utils';
+import { Question, type IGridQuestionColumn } from "../../context/types/Questionnaire";
+import { assert, roundToDecimalPlaces, getNumberStep } from '../../context/Utils';
 import { HintButton } from '../Common';
 
 // Declare custom props to pass to the footer component
@@ -61,7 +61,9 @@ const toGridRows = (value: GridRowsProp, question: Question): GridRowsProp => {
         question.o.config?.grid_columns?.forEach((column) => {
             if (column.type === "date") {
                 assert(
-                    typeof newRow[column.label] === "string" || newRow[column.label] === null,
+                    typeof newRow[column.label] === "string"
+                        || newRow[column.label] === null
+                        || newRow[column.label] === undefined,
                     `Expected "${column.label}" to be a string or null, but got ${typeof newRow[column.label]}`
                 );
 
@@ -74,6 +76,41 @@ const toGridRows = (value: GridRowsProp, question: Question): GridRowsProp => {
         return newRow;
     });
 }
+
+/**
+ * Normalise grid numeric values before they enter React Hook Form.
+ *
+ * Blank values remain blank, finite non-negative values are rounded, and
+ * invalid values are not persisted.
+ */
+const normaliseGridRow = (
+    row: GridRowModel,
+    columns: IGridQuestionColumn[],
+): GridRowModel => {
+    const normalisedRow = { ...row };
+
+    columns.forEach((column) => {
+        if (column.type !== "number") return;
+
+        const rawValue = normalisedRow[column.label];
+        if (rawValue === null || rawValue === undefined || rawValue === '') return;
+
+        const numericValue = typeof rawValue === "number"
+            ? rawValue
+            : Number(rawValue);
+
+        if (Number.isFinite(numericValue) && numericValue >= 0) {
+            normalisedRow[column.label] = roundToDecimalPlaces(
+                numericValue,
+                column.decimal_max_places,
+            );
+        } else {
+            normalisedRow[column.label] = null;
+        }
+    });
+
+    return normalisedRow;
+};
 
 /**
  * Provide a concise preview for long-text grid cells in read mode.
@@ -185,6 +222,68 @@ const LongTextDialogEditCell = ({ id, field, value, onApply }: LongTextDialogEdi
     );
 };
 
+type NumberEditCellProps = GridRenderEditCellParams & {
+    decimalPlaces: number | null | undefined;
+};
+
+/**
+ * Edit a grid number through MUI's native row edit lifecycle.
+ *
+ * The raw value remains editable; blur replaces it with the rounded JSON
+ * number, while processRowUpdate provides the final row-level fallback.
+ */
+const NumberEditCell = ({
+    id,
+    field,
+    value,
+    api,
+    decimalPlaces,
+}: NumberEditCellProps) => {
+    const commitValue = (rawValue: unknown) => {
+        if (rawValue === null || rawValue === undefined || rawValue === '') {
+            api.setEditCellValue({ id, field, value: '' });
+            return;
+        }
+
+        const numericValue = typeof rawValue === "number"
+            ? rawValue
+            : Number(rawValue);
+
+        if (!Number.isFinite(numericValue) || numericValue < 0) return;
+
+        api.setEditCellValue({
+            id,
+            field,
+            value: roundToDecimalPlaces(numericValue, decimalPlaces),
+        });
+    };
+
+    return (
+        <TextField
+            type="number"
+            value={value ?? ''}
+            onChange={(event) => {
+                const rawValue = event.target.value;
+                api.setEditCellValue({
+                    id,
+                    field,
+                    value: rawValue === '' ? '' : rawValue,
+                });
+            }}
+            onBlur={(event) => commitValue(event.target.value)}
+            autoFocus
+            fullWidth
+            size="small"
+            slotProps={{
+                htmlInput: {
+                    step: getNumberStep(value, decimalPlaces),
+                    min: 0,
+                },
+            }}
+        />
+    );
+};
+
 export const GridInput = ({
     question,
 }: {
@@ -253,9 +352,23 @@ export const GridInput = ({
 
     const processRowUpdate = (newRow: GridRowModel) => {
         const previousRow = rows.find((row) => row._id === newRow._id);
-        const updatedRow = { ...newRow, _isNew: false };
+        const updatedRow = normaliseGridRow(
+            { ...newRow, _isNew: false },
+            question.o.config?.grid_columns ?? [],
+        );
         const updatedRowRecord = updatedRow as Record<string, unknown>;
         const previousRowRecord = previousRow as Record<string, unknown> | undefined;
+
+        // Preserve the grid's existing blank-value contract for untouched numeric fields.
+        question.o.config?.grid_columns?.forEach((column) => {
+            if (
+                column.type === "number"
+                && updatedRowRecord[column.label] === null
+                && previousRowRecord?.[column.label] === ''
+            ) {
+                updatedRowRecord[column.label] = '';
+            }
+        });
 
         // Preserve textarea edits coming from the dialog when DataGrid commits the row model.
         longTextFields.forEach((fieldName) => {
@@ -407,7 +520,18 @@ const getHeaders = ({
         const isColumnTextLike = column.type === "text" || column.type === "textarea" || column.type === "select";
         const renderEditCell = column.type === "textarea"
             ? (params: GridRenderEditCellParams) => <LongTextDialogEditCell {...params} onApply={onLongTextApply} />
-            : undefined;
+            : column.type === "number"
+                ? (params: GridRenderEditCellParams) => <NumberEditCell {...params} decimalPlaces={column.decimal_max_places} />
+                : undefined;
+        const renderCell = column.type === "number"
+            ? (params: GridRenderCellParams) => (
+                params.value === null || params.value === undefined
+                    ? ""
+                    : String(params.value)
+            )
+            : isColumnTextLike
+                ? renderLongTextCell
+                : undefined;
 
         return {
             field: column.label,
@@ -426,7 +550,7 @@ const getHeaders = ({
             valueOptions: columnType === "singleSelect" && column.select_options
                 ? column.select_options
                 : undefined,
-            renderCell: isColumnTextLike ? renderLongTextCell : undefined,
+            renderCell,
             renderEditCell: renderEditCell,
             editable: true,
             sortable: false,

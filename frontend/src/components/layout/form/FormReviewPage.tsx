@@ -324,8 +324,10 @@ const SectionReview = ({
                         case "date":
                             displayAnswer = displayDate(answer);
                             break;
-                        case "select":
                         case "number":
+                            displayAnswer = displayNumber(answer);
+                            break;
+                        case "select":
                         case "textarea":
                         case "text":
                             displayAnswer = displayString(answer);
@@ -427,6 +429,8 @@ const displayGrid = (question: IQuestion, answer: IAnswer) => {
                                     displayValue = humaniseBoolean(cellValue);
                                 } else if (col.type === "date") {
                                     displayValue = displayDate(cellValue);
+                                } else if (col.type === "number") {
+                                    displayValue = displayNumber(cellValue);
                                 } else if (cellValue === null || cellValue === undefined || (typeof cellValue === "string" && cellValue.trim() === "")) {
                                     displayValue = <span className="italic text-[#666]">{NOT_PROVIDED}</span>;
                                 } else {
@@ -458,7 +462,21 @@ const displayDate = (answer: IAnswer) => {
         : <Typography className="text-xs text-[#111]">{dayjs(answer).format('D MMMM YYYY')}</Typography>;
 };
 
-/** Format string answer (text, textarea, select, number) for display, handling empty values and preserving line breaks. */
+/** Display the canonical numeric answer without applying additional rounding or padding. */
+const displayNumber = (answer: IAnswer) => {
+    if (typeof answer === "string" && isEmptyAnswer(answer)) {
+        return <Typography className="text-xs italic text-[#666]">{NOT_PROVIDED}</Typography>;
+    }
+
+    if (typeof answer !== "number" && typeof answer !== "string") {
+        console.warn(`Expected number answer but got ${typeof answer}`, answer);
+        return <Typography className="text-xs italic text-[#666]">{NOT_PROVIDED}</Typography>;
+    }
+
+    return <Typography className="text-xs text-[#111]">{String(answer)}</Typography>;
+};
+
+/** Format string answer (text, textarea, select) for display, handling empty values and preserving line breaks. */
 const displayString = (answer: IAnswer) => {
     if (!isStringAnswer(answer)) {
         console.warn(`Expected string answer but got ${typeof answer}`, answer);

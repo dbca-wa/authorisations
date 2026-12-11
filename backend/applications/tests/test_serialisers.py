@@ -5,16 +5,17 @@ from unittest.mock import patch
 
 from django.test import RequestFactory, TestCase
 from django.utils import timezone
-from processes.models import AuthorisationProcess
-from questionnaires.models import Questionnaire
-from users.models import User
 
 from applications.models import Application, ApplicationAttachment
+from applications.schema import SCHEMA_VERSION
 from applications.serialisers import (
     ApplicationSerialiser,
     AttachmentSerialiser,
 )
 from applications.statuses import ApplicationStatus
+from processes.models import AuthorisationProcess
+from questionnaires.models import Questionnaire
+from users.models import User
 
 
 class AttachmentSerialiserTests(TestCase):
@@ -286,3 +287,124 @@ class ApplicationSerialiserValidationTests(TestCase):
         )
 
         self.assertFalse(serializer.is_valid())
+
+
+class ApplicationSerialiserNumericPreservationTests(TestCase):
+    """Test that document validation preserves canonical numeric values."""
+
+    def setUp(self):
+        """Create test fixtures."""
+        self.user = User.objects.create_user(
+            username="testuser", password="testpass123"
+        )
+        self.process = AuthorisationProcess.objects.create(
+            slug="s40",
+            name="Section 40",
+            description="Section 40 process",
+            sort_order=1,
+        )
+        self.questionnaire = Questionnaire.objects.create(
+            process=self.process,
+            code="new-app",
+            name="New Application",
+            document={
+                "schema_version": "2025.07-1",
+                "steps": [{"sections": [{"questions": []}]}],
+            },
+            sort_order=1,
+            created_by=self.user,
+        )
+        self.application = Application.objects.create(
+            owner=self.user,
+            questionnaire=self.questionnaire,
+            document={"schema_version": 1, "active_step": 0, "steps": []},
+            status=ApplicationStatus.DRAFT,
+        )
+
+    def test_document_validation_preserves_integer_answer(self):
+        """Keep an integer answer unchanged during document validation."""
+        serializer = ApplicationSerialiser(self.application)
+        document = {
+            "schema_version": SCHEMA_VERSION,
+            "active_step": 0,
+            "steps": [{"is_valid": True, "answers": {"1-1": 42}}],
+        }
+
+        result = serializer.validate_document(document)
+        self.assertEqual(result["steps"][0]["answers"]["1-1"], 42)
+
+    def test_document_validation_preserves_root_number(self):
+        """Keep a canonical root numeric answer unchanged."""
+        serializer = ApplicationSerialiser(self.application)
+        document = {
+            "schema_version": SCHEMA_VERSION,
+            "active_step": 0,
+            "steps": [{"is_valid": True, "answers": {"1-1": 2.44}}],
+        }
+
+        result = serializer.validate_document(document)
+        self.assertEqual(result["steps"][0]["answers"]["1-1"], 2.44)
+
+    def test_document_validation_does_not_apply_a_second_rounding_policy(self):
+        """Preserve a numeric answer even when callers bypass the frontend boundary."""
+        serializer = ApplicationSerialiser(self.application)
+        # Create a value with 15 decimal places (exceeds 10-place limit)
+        value_with_excess = 2.123456789012345  # 15 decimal places
+        document = {
+            "schema_version": SCHEMA_VERSION,
+            "active_step": 0,
+            "steps": [{"is_valid": True, "answers": {"1-1": value_with_excess}}],
+        }
+
+        result = serializer.validate_document(document)
+        self.assertEqual(
+            result["steps"][0]["answers"]["1-1"],
+            value_with_excess,
+        )
+
+    def test_document_validation_preserves_grid_numbers(self):
+        """Keep canonical grid numeric values unchanged."""
+        serializer = ApplicationSerialiser(self.application)
+        document = {
+            "schema_version": SCHEMA_VERSION,
+            "active_step": 0,
+            "steps": [{"is_valid": True, "answers": {"1-1": [
+                {"1": 2.123456789012345},
+                {"1": 3.987654321098765}
+            ]}}],
+        }
+
+        result = serializer.validate_document(document)
+        self.assertEqual(
+            result["steps"][0]["answers"]["1-1"],
+            [
+                {"1": 2.123456789012345},
+                {"1": 3.987654321098765},
+            ],
+        )
+
+    def test_document_validation_preserves_mixed_data_types(self):
+        """Preserve numeric values alongside other answer types."""
+        serializer = ApplicationSerialiser(self.application)
+        document = {
+            "schema_version": SCHEMA_VERSION,
+            "active_step": 0,
+            "steps": [{
+                "is_valid": True,
+                "answers": {
+                    "1-1": 42,
+                    "1-2": 2.5,
+                    "1-3": "text",
+                    "1-4": True,
+                    "1-5": 1.123456789012345
+                }
+            }],
+        }
+
+        result = serializer.validate_document(document)
+        answers = result["steps"][0]["answers"]
+        self.assertEqual(answers["1-1"], 42)
+        self.assertEqual(answers["1-2"], 2.5)
+        self.assertEqual(answers["1-3"], "text")
+        self.assertEqual(answers["1-4"], True)
+        self.assertEqual(answers["1-5"], 1.123456789012345)

@@ -29,7 +29,7 @@ class ReferenceFieldConverter:
         return {"$ref": f"#/$defs/{field.definition}"}
 
 
-GRID_QUESTION_TYPE_CHOICES = [
+QUESTION_TYPE_CHOICES = [
     ("text", "Text"),
     ("textarea", "Textarea Multi-line"),
     ("number", "Numeric"),
@@ -43,11 +43,17 @@ GRID_QUESTION_TYPE_CHOICES = [
 class GridQuestionColumnSerialiser(serializers.Serializer):
     label = serializers.CharField(max_length=255, required=True)
     type = serializers.ChoiceField(
-        choices=GRID_QUESTION_TYPE_CHOICES,
+        choices=QUESTION_TYPE_CHOICES,
         required=True,
     )
     description = serializers.CharField(
         max_length=255, required=False, allow_blank=True
+    )
+    decimal_max_places = serializers.IntegerField(
+        min_value=0,
+        max_value=10,
+        required=False,
+        allow_null=True,
     )
     select_options = serializers.ListField(
         child=serializers.CharField(max_length=50, allow_blank=True),
@@ -66,6 +72,12 @@ class QuestionConfig(serializers.Serializer):
     into a single nested structure for improved schema clarity.
     """
     
+    decimal_max_places = serializers.IntegerField(
+        min_value=0,
+        max_value=10,
+        required=False,
+        allow_null=True,
+    )
     select_options = serializers.ListField(
         child=serializers.CharField(max_length=100),
         max_length=50,
@@ -111,7 +123,7 @@ class QuestionSerialiser(serializers.Serializer):
     label = serializers.CharField(max_length=500, required=True)
     type = serializers.ChoiceField(
         choices=[
-            *GRID_QUESTION_TYPE_CHOICES,
+            *QUESTION_TYPE_CHOICES,
             ("file", "File Upload"),
             ("grid", "Grid (Matrix of options)"),
         ],

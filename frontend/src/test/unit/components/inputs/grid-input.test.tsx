@@ -60,6 +60,49 @@ describe("GridInput", () => {
     expect(await screen.findByText("At least one record must be provided.")).toBeInTheDocument();
   });
 
+  it("restores an existing numeric row value after cancellation", async () => {
+    const user = userEvent.setup();
+    const question = buildGridQuestion();
+    const onSubmit = vi.fn();
+
+    renderWithForm({
+      ui: <GridInput question={question} />,
+      onSubmit,
+      defaultValues: {
+        0: {
+          "0-0": [{
+            Species: "Lion",
+            Notes: "Notes here",
+            Count: 3,
+            Approved: true,
+            Category: "Mammal",
+            "First seen": "2025-02-01",
+          }],
+        },
+      },
+    });
+
+    await user.click(screen.getByRole("button", { name: "Edit" }));
+    const numberInput = screen.getByRole("spinbutton") as HTMLInputElement;
+    await user.clear(numberInput);
+    await user.type(numberInput, "42.123456789");
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await user.click(screen.getByRole("button", { name: "Submit" }));
+
+    expect(onSubmit).toHaveBeenCalledWith({
+      0: {
+        "0-0": [{
+          Species: "Lion",
+          Notes: "Notes here",
+          Count: 3,
+          Approved: true,
+          Category: "Mammal",
+          "First seen": "2025-02-01",
+        }],
+      },
+    });
+  });
+
   it("does not show required validation when at least one row already exists", async () => {
     const question = makeQuestion({
       type: "grid",
@@ -224,6 +267,38 @@ describe("GridInput", () => {
 
     const submitted = onSubmit.mock.calls[0][0];
     expect(submitted["0"]["0-0"][0].Notes).toBe("Original note");
+  });
+
+  it("preserves an explicitly entered zero numeric value", async () => {
+    const user = userEvent.setup();
+    const question = makeQuestion({
+      type: "grid",
+      label: "Counts",
+      config: {
+        grid_columns: [
+          { label: "Count", type: "number", decimal_max_places: 3 },
+        ],
+      },
+    });
+    const onSubmit = vi.fn();
+
+    renderWithForm({
+      ui: <GridInput question={question} />,
+      onSubmit,
+    });
+
+    await user.click(screen.getByRole("button", { name: "Add Record" }));
+    const input = screen.getByRole("spinbutton") as HTMLInputElement;
+    await user.clear(input);
+    await user.type(input, "0");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(screen.getByRole("button", { name: "Submit" }));
+
+    expect(onSubmit).toHaveBeenCalledWith({
+      0: {
+        "0-0": [{ Count: 0 }],
+      },
+    });
   });
 
   it("allows cancellation of a newly added row without persisting it", async () => {
@@ -433,6 +508,42 @@ describe("GridInput", () => {
     expect(screen.getByText("Eagle")).toBeInTheDocument();
   });
 
+  it("preserves an omitted date column in an unchanged default row", async () => {
+    const question = makeQuestion({
+      type: "grid",
+      label: "Observation dates",
+      config: {
+        grid_columns: [
+          { label: "Species", type: "text" },
+          { label: "Observed date", type: "date" },
+        ],
+      },
+    });
+
+    const onSubmit = vi.fn();
+    renderWithForm({
+      ui: <GridInput question={question} />,
+      onSubmit,
+      defaultValues: {
+        0: {
+          "0-0": [{
+            Species: "Lion",
+          }],
+        },
+      },
+    });
+
+    await userEvent.click(screen.getByRole("button", { name: "Submit" }));
+
+    expect(onSubmit).toHaveBeenCalledWith({
+      0: {
+        "0-0": [{
+          Species: "Lion",
+        }],
+      },
+    });
+  });
+
   it("renders select column values correctly in display mode", async () => {
     const question = makeQuestion({
       type: "grid",
@@ -520,5 +631,201 @@ describe("GridInput", () => {
     });
 
     expect(screen.getByText(shortText)).toBeInTheDocument();
+  });
+
+  describe("Grid numeric columns - Decimal rounding and form state storage", () => {
+    it("renders the stored numeric value without display-time rounding", () => {
+      const question = makeQuestion({
+        type: "grid",
+        label: "Measurements",
+        config: {
+          grid_columns: [
+            { label: "Value", type: "number", decimal_max_places: 3 },
+          ],
+        },
+      });
+
+      renderWithForm({
+        ui: <GridInput question={question} />,
+        defaultValues: {
+          0: {
+            "0-0": [{ Value: 42.11223344 }],
+          },
+        },
+      });
+
+      expect(screen.getByText("42.11223344")).toBeInTheDocument();
+    });
+
+    it("rounds a grid numeric cell before storing it in form state", async () => {
+      const user = userEvent.setup();
+      const question = makeQuestion({
+        type: "grid",
+        label: "Measurements",
+        config: {
+          grid_columns: [
+            { label: "Value", type: "number", decimal_max_places: 3 },
+          ],
+        },
+      });
+
+      const handleSubmit = vi.fn();
+
+      renderWithForm({
+        ui: <GridInput question={question} />,
+        onSubmit: handleSubmit,
+      });
+
+      await user.click(screen.getByRole("button", { name: "Add Record" }));
+
+      const inputs = screen.queryAllByRole("spinbutton");
+      expect(inputs.length).toBeGreaterThan(0);
+      const input = inputs[0] as HTMLInputElement;
+
+      await user.type(input, "42.11223344");
+      expect(input.value).toBe("42.11223344");
+
+      await user.click(screen.getByRole("button", { name: "Save" }));
+
+      await user.click(screen.getByRole("button", { name: "Submit" }));
+
+      await waitFor(() => {
+        expect(handleSubmit).toHaveBeenCalledWith({
+          0: {
+            "0-0": [{ Value: 42.112 }],
+          },
+        });
+      });
+    });
+
+    it("replaces an active grid cell with the rounded value on blur", async () => {
+      const user = userEvent.setup();
+      const question = makeQuestion({
+        type: "grid",
+        label: "Measurements",
+        config: {
+          grid_columns: [
+            { label: "Value", type: "number", decimal_max_places: 3 },
+          ],
+        },
+      });
+      const handleSubmit = vi.fn();
+
+      renderWithForm({
+        ui: <GridInput question={question} />,
+        onSubmit: handleSubmit,
+      });
+
+      await user.click(screen.getByRole("button", { name: "Add Record" }));
+      const input = screen.getByRole("spinbutton") as HTMLInputElement;
+      await user.type(input, "42.123456789");
+
+      await user.click(document.body);
+
+      await waitFor(() => {
+        expect(input).toHaveValue(42.123);
+      });
+    });
+
+    it("replaces an active grid cell with the rounded value on Enter", async () => {
+      const user = userEvent.setup();
+      const question = makeQuestion({
+        type: "grid",
+        label: "Measurements",
+        config: {
+          grid_columns: [
+            { label: "Value", type: "number", decimal_max_places: 3 },
+          ],
+        },
+      });
+
+      renderWithForm({ ui: <GridInput question={question} /> });
+
+      await user.click(screen.getByRole("button", { name: "Add Record" }));
+      const input = screen.getByRole("spinbutton") as HTMLInputElement;
+      await user.type(input, "42.123456789");
+      await user.keyboard("{Enter}");
+
+      await waitFor(() => {
+        expect(screen.getByText("42.123")).toBeInTheDocument();
+        expect(screen.queryByText("42.123456789")).not.toBeInTheDocument();
+      });
+    });
+
+    it("uses standard rounding for a grid numeric cell", async () => {
+      const user = userEvent.setup();
+      const question = makeQuestion({
+        type: "grid",
+        label: "Precision Test",
+        config: {
+          grid_columns: [
+            { label: "Value", type: "number", decimal_max_places: 2 },
+          ],
+        },
+      });
+
+      const handleSubmit = vi.fn();
+
+      renderWithForm({
+        ui: <GridInput question={question} />,
+        onSubmit: handleSubmit,
+      });
+
+      await user.click(screen.getByRole("button", { name: "Add Record" }));
+
+      const inputs = screen.queryAllByRole("spinbutton");
+      const input = inputs[0] as HTMLInputElement;
+
+      await user.type(input, "2.445");
+      await user.click(screen.getByRole("button", { name: "Save" }));
+
+      await user.click(screen.getByRole("button", { name: "Submit" }));
+
+      await waitFor(() => {
+        expect(handleSubmit).toHaveBeenCalledWith({
+          0: {
+            "0-0": [{ Value: 2.45 }],
+          },
+        });
+      });
+    });
+
+    it("stores an integer grid value without decimal padding", async () => {
+      const user = userEvent.setup();
+      const question = makeQuestion({
+        type: "grid",
+        label: "Integer Test",
+        config: {
+          grid_columns: [
+            { label: "Count", type: "number", decimal_max_places: 3 },
+          ],
+        },
+      });
+
+      const handleSubmit = vi.fn();
+
+      renderWithForm({
+        ui: <GridInput question={question} />,
+        onSubmit: handleSubmit,
+      });
+
+      await user.click(screen.getByRole("button", { name: "Add Record" }));
+
+      const inputs = screen.queryAllByRole("spinbutton");
+      const input = inputs[0] as HTMLInputElement;
+
+      await user.type(input, "42");
+      await user.click(screen.getByRole("button", { name: "Save" }));
+
+      await user.click(screen.getByRole("button", { name: "Submit" }));
+
+      await waitFor(() => {
+        expect(handleSubmit).toHaveBeenCalledWith({
+          0: {
+            "0-0": [{ Count: 42 }],
+          },
+        });
+      });
+    });
   });
 });

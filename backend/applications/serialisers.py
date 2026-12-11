@@ -323,6 +323,7 @@ class ApplicationSerialiser(JsonSchemaSerialiserMixin, serializers.ModelSerializ
 
         Enforces that the document has schema_version matching the current
         application schema version (SCHEMA_VERSION from applications.schema).
+        Numeric values are preserved because the frontend input boundary owns precision.
         """
         # Check status first (original behavior - prevents modification of non-DRAFT applications)
         if self.instance.status != ApplicationStatus.DRAFT:
