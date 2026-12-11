@@ -167,6 +167,71 @@ def test_root_number_rounding_reaches_storage_review_and_submission(
 
 @pytest.mark.e2e
 @pytest.mark.django_db(transaction=True)
+def test_grid_number_rounds_when_active_cell_blurs_or_enter_is_pressed(
+    authenticated_browser_context_factory,
+    authenticated_request_context_factory,
+    e2e_users,
+    mock_turnstile_script,
+):
+    """Replace the active cell value on blur and Enter."""
+    applicant = e2e_users["applicant"]
+    application_key = _create_draft_application(
+        authenticated_request_context_factory,
+        applicant,
+        slug="grid-number-immediate-save",
+        questions=[
+            {
+                "label": "Measurements",
+                "type": "grid",
+                "is_required": True,
+                "description": "Enter one measurement",
+                "config": {
+                    "grid_columns": [
+                        {
+                            "label": "Concentration",
+                            "type": "number",
+                            "decimal_max_places": 3,
+                        }
+                    ]
+                },
+            }
+        ],
+    )
+
+    context = authenticated_browser_context_factory(applicant)
+    page = context.new_page()
+    mock_turnstile_script(page)
+
+    try:
+        page.goto(f"/a/{application_key}")
+        page.wait_for_load_state("networkidle", timeout=5000)
+        page.get_by_role("button", name="Add Record").click()
+
+        concentration = page.get_by_role("spinbutton")
+        concentration.fill("42.123456789")
+        concentration.blur()
+        assert concentration.input_value() == "42.123"
+        assert page.get_by_text("42.123456789", exact=True).count() == 0
+
+        concentration.click()
+        concentration.fill("42.123456789")
+        concentration.press("Enter")
+        assert page.get_by_text("42.123", exact=True).is_visible()
+
+        _continue_to_review(page, application_key)
+        application = Application.objects.get(key=application_key)
+        assert application.document["steps"][0]["answers"] == {
+            "0-0": [
+                {"Concentration": 42.123},
+            ]
+        }
+    finally:
+        page.close()
+        context.close()
+
+
+@pytest.mark.e2e
+@pytest.mark.django_db(transaction=True)
 def test_grid_number_rounding_reaches_storage_review_and_submission(
     authenticated_browser_context_factory,
     authenticated_request_context_factory,
