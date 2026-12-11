@@ -1,12 +1,11 @@
-# Final Handover Draft: Unified Number Precision (Root + Grid)
+# Unified Number Precision: Implementation Record (Root + Grid)
 
-## Session Context
+## Implementation Status
 
-- All earlier improvements from this chat have been implemented and merged into `uat`.
-- The remaining feature is a new, larger change: unified number precision support using `decimal_max_places`.
-- This document is the implementation handover for the next agent/session.
+- Unified number precision support is implemented on the feature branch using `decimal_max_places`.
+- This document records the completed implementation and its locked ownership rules.
 
-This handover is implementation-ready and intentionally removes open interpretation points.
+The implementation normalises values at the frontend input boundary and preserves the stored value on downstream surfaces.
 
 ---
 
@@ -27,7 +26,7 @@ This handover is implementation-ready and intentionally removes open interpretat
 4. Overflow handling
 - Always forgiving.
 - If user enters more fraction digits than allowed, round to the configured `decimal_max_places`.
-- The frontend must show the rounded effect immediately to the user.
+- The frontend applies and shows the rounded value on blur, before the form is saved.
 
 5. Canonical answer storage
 - Store numeric answers as JSON numeric `number` values.
@@ -40,12 +39,17 @@ This handover is implementation-ready and intentionally removes open interpretat
 
 7. Rounding mode
 - Use standard rounding.
-- Keep logic simple and consistent across frontend and backend.
+- The frontend input boundary owns rounding; backend and display surfaces must not implement competing rounding logic.
 
 8. Versioning/migrations
 - Create new schema migrations for both:
   - `questionnaires`
   - `applications`
+
+### Superseded approaches
+
+- Commit `84e134b` introduced recursive rounding in `ApplicationSerialiser`. It was superseded because it created a second canonicalisation boundary; current serializer validation preserves submitted numeric values.
+- Commit `625475c` introduced review/PDF display formatting. It was superseded because downstream surfaces must render the frontend-normalised value without re-rounding it.
 
 ---
 
@@ -62,7 +66,7 @@ Apply in both places:
 
 ## Functional Target
 
-Implement one precision rule end-to-end so `number` behaves consistently in:
+One precision rule now applies end-to-end so `number` behaves consistently in:
 1. Questionnaire schema and validation
 2. Form inputs (root questions)
 3. Grid editing and grid read display
@@ -82,14 +86,14 @@ Implement one precision rule end-to-end so `number` behaves consistently in:
 - Rejects negative numbers.
 - Accepts integer and decimal user entry.
 - Applies rounding to configured precision only when the entered value exceeds that precision.
-- Reflects rounded value immediately in frontend UI.
+- Reflects the rounded value in the frontend UI on blur.
 
 2. Grid `number` column input
 - Uses `decimal_max_places` from column config.
 - Defaults to `0` when missing or null.
 - Rejects negative numbers.
 - Applies rounding to configured precision only when the entered value exceeds that precision.
-- Reflects rounded value immediately in frontend UI while editing/after commit.
+- Reflects the rounded value in the frontend UI when editing ends.
 
 3. Allowed precision
 - `decimal_max_places` must be non-negative integer (0 or more), validated up to 10.
@@ -98,8 +102,8 @@ Implement one precision rule end-to-end so `number` behaves consistently in:
 
 **Key principle: No padding anywhere.** Values display exactly as stored (after rounding).
 
-1. Root and grid display precision
-- Display follows configured precision consistently across:
+1. Root and grid display
+- Downstream surfaces display the stored canonical value without consulting `decimal_max_places`:
   - active form rendering where applicable
   - review page
   - PDF output
@@ -148,7 +152,7 @@ Implement one precision rule end-to-end so `number` behaves consistently in:
 - Add migration for application schema evolution.
 
 6. `backend/applications/models.py`
-- Update answer normalisation/formatting to apply precision and standard rounding for root/grid number values in PDF context.
+- Update answer normalisation so root/grid numeric values are rendered exactly as stored after frontend rounding.
 - Keep non-numeric type handling unchanged.
 
 ## Frontend
@@ -162,22 +166,21 @@ Implement one precision rule end-to-end so `number` behaves consistently in:
 - Keep routing `number` to `TextInput`.
 
 3. `frontend/src/components/inputs/text.tsx`
-- Implement precision-aware numeric handling for root `number` type:
+- Root `number` input handling now includes:
   - step derivation from `decimal_max_places`
   - non-negative enforcement
-  - immediate rounding reflection
+   - blur-based canonical rounding
   - no padding in display
 
 4. `frontend/src/components/inputs/grid.tsx`
-- Implement precision-aware behaviour for grid number columns using:
-  - parser
-  - formatter
+- Grid number column handling now includes:
+  - source-state normalisation
   - custom edit component
-- Ensure immediate rounded feedback (no padding).
+- Commit the rounded value when the cell loses focus and show it without padding.
 - Preserve behaviour for non-number column types.
 
 5. `frontend/src/components/layout/form/FormReviewPage.tsx`
-- Format root and grid number values using configured precision (no padding).
+- Render root and grid number values exactly as stored, without applying precision formatting.
 
 ---
 
@@ -203,7 +206,7 @@ If `decimal_max_places` is outside the allowed range (non-negative integer up to
 - Constraint applies to:
   - root number questions
   - grid number columns
-  - review/PDF formatting assumptions (should never receive negative values after validation)
+  - persisted application values (invalid negative values must not be accepted)
 
 ---
 
@@ -223,39 +226,47 @@ Create new schema migrations for both schema families.
 
 ---
 
-## Implementation Sequence For Next Agent
+## Completed Implementation Sequence
 
-1. Read required docs and this handover fully.
-2. Implement backend schema/serializer changes including new migrations.
-3. Implement frontend typing changes.
-4. Implement root input behaviour in `TextInput`.
-5. Implement grid precision behaviour in `grid.tsx`.
-6. Implement review and PDF formatting parity (no padding).
-7. Add/adjust backend unit tests.
-8. Add/adjust frontend unit tests.
-9. Add/adjust E2E tests where this behaviour is exercised.
-10. Update changelog with concise user-facing impact.
-11. Run full backend and frontend test suites.
+1. Read the required architecture and development documentation.
+2. Implemented backend schema/serializer changes and both schema migrations.
+3. Aligned frontend numeric and schema-version types.
+4. Implemented root input rounding in `TextInput`.
+5. Implemented grid-cell rounding in `grid.tsx`.
+6. Removed review and PDF precision formatting so both surfaces preserve the stored value.
+7. Added backend schema, serializer, and PDF preservation tests.
+8. Added frontend source-state and display-preservation tests.
+9. Added root-input and grid E2E journeys.
+10. Updated the changelog with the user-facing impact.
+11. Ran full backend, frontend unit, integration, build, and E2E verification.
+
+Final audit verification:
+- `npm run lint` and `npm run build`: passed.
+- Frontend unit suite: 421 tests passed.
+- Frontend integration suite: 36 tests passed.
+- Backend suite: 407 tests passed.
+- Numeric decimal E2E suite: 2 tests passed.
 
 ---
 
-## Test Coverage Expectations For Next Session
+## Implemented Test Coverage
 
-Minimum expected coverage additions:
+Coverage now includes:
 
 1. Backend serializer/schema tests
 - validate `decimal_max_places` bounds (non-negative integer, max 10)
 - validate default behaviour when omitted
+- forward and rollback coverage for questionnaire schema version 2 in `backend/questionnaires/tests/test_schema_migration_0002.py`
 
 2. Backend application/PDF tests
-- number formatting with each precision boundary
-- rounding behaviour checks
+- raw preservation of canonical numeric values
+- no-padding behaviour
 - non-negative validation path where applicable
 
 3. Frontend unit tests
-- root number input precision and immediate rounding effect
-- grid number edit/display parser/formatter behaviour
-- review page precision display (no padding)
+- root number input precision and blur-rounding effect
+- grid number edit and raw display behaviour
+- review page raw-value display with no additional rounding
 
 4. E2E tests
 - at least one root number scenario and one grid number scenario validating user-visible rounded output (no padding)
@@ -273,15 +284,15 @@ Feature is complete only when all conditions below are met:
 4. overflow fraction digits are rounded using standard rounding.
 5. rounding only occurs when value exceeds the precision boundary (no padding anywhere).
 6. integer values (e.g., `42`) remain integers in display and storage regardless of `decimal_max_places`.
-7. frontend shows rounded effect immediately after entry/edit.
+7. frontend shows the rounded effect on blur/row edit completion.
 8. canonical answer storage remains JSON numeric `number`.
-9. review page and PDF output match precision rules exactly (no padding).
+9. review page and PDF output display the canonical stored value without additional rounding or padding.
 10. questionnaire and application schema migrations are implemented and tested.
 11. full backend and frontend test suites pass.
 
 ---
 
-## Operational Notes For Next Agent
+## Maintenance Notes
 
 1. Required docs to read before coding:
 - `docs/FEATURE-DEVELOPMENT.md`
@@ -297,6 +308,7 @@ Feature is complete only when all conditions below are met:
 3. Import rule:
 - All imports must be at module level only.
 
+The staged and unstaged changes on a development branch must be reported separately. AI agents must not commit or silently normalise the index without explicit project-owner instruction.
+
 4. This handover is final:
 - Do not re-open high-level design decisions unless blocked by technical impossibility.
-

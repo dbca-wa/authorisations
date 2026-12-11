@@ -60,7 +60,7 @@ const renderWithForm = ({
 }) => {
   const defaultQuestionnaire = makeQuestionnaire({
     document: {
-      schema_version: "2025.07-1",
+      schema_version: 2,
       steps: [
         {
           title: "Applicant details",
@@ -358,7 +358,7 @@ describe("FormReviewPage", () => {
 
   describe("numeric display", () => {
     const numericQuestionnaire: IQuestionnaire = {
-      schema_version: "2025.07-1",
+      schema_version: 2,
       steps: [
         {
           title: "Measurements",
@@ -415,7 +415,7 @@ describe("FormReviewPage", () => {
 
   describe("dependent question visibility", () => {
     const dependentQuestionnaire: IQuestionnaire = {
-      schema_version: "2025.07-1",
+      schema_version: 2,
       steps: [
         {
           title: "Step 1",

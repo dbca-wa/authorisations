@@ -7,7 +7,8 @@ to the backend. Backend simply displays values as-is without formatting.
 """
 
 from django.test import TestCase
-from applications.models import _normalise_answer_value, _build_grid_rows
+
+from applications.models import _build_grid_rows, _normalise_answer_value
 
 
 class TestNumericPDFDisplay(TestCase):
@@ -162,9 +163,9 @@ class TestBuildGridRows(TestCase):
         raw_value = [
             {"Drug Name": "Aspirin", "Dose": 100.5}
         ]
-        
+
         result = _build_grid_rows(question, raw_value)
-        
+
         self.assertEqual(len(result), 1)
         self.assertEqual(result[0][0], "Aspirin")
         self.assertEqual(result[0][1], "100.5")
@@ -184,9 +185,9 @@ class TestBuildGridRows(TestCase):
             {"Value": 2.222},
             {"Value": 3.333},
         ]
-        
+
         result = _build_grid_rows(question, raw_value)
-        
+
         self.assertEqual(len(result), 3)
         self.assertEqual(result[0][0], "1.111")
         self.assertEqual(result[1][0], "2.222")
@@ -203,9 +204,9 @@ class TestBuildGridRows(TestCase):
             }
         }
         raw_value = []
-        
+
         result = _build_grid_rows(question, raw_value)
-        
+
         self.assertEqual(len(result), 0)
 
     def test_build_grid_rows_non_list_value(self):
@@ -219,9 +220,9 @@ class TestBuildGridRows(TestCase):
             }
         }
         raw_value = "not a list"
-        
+
         result = _build_grid_rows(question, raw_value)
-        
+
         self.assertEqual(len(result), 0)
 
     def test_build_grid_rows_unrounded_values_display_raw(self):
@@ -263,4 +264,3 @@ class TestBuildGridRows(TestCase):
         self.assertEqual(len(result), 1)
         self.assertEqual(result[0][0], "2.26")  # Already rounded
         self.assertEqual(result[0][1], "2.445")  # Not rounded (displays raw)
-

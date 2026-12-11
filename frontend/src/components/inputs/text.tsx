@@ -33,7 +33,7 @@ export const TextInput = ({
     const isNumberType = question.o.type === "number";
     const decimalPlaces = question.o.config?.decimal_max_places ?? 0;
     const [currentValue, setCurrentValue] = React.useState<string>("");
-    
+
     const numberInputProps = isNumberType ? {
         step: getNumberStep(currentValue || undefined, decimalPlaces),
         min: 0, // Non-negative constraint
@@ -48,7 +48,7 @@ export const TextInput = ({
         defaultValue=""
         rules={{
             required: question.o.is_required ? ERROR_MSG.required : false,
-            // For number inputs, validate non-negative and apply precision
+            /** Validate numeric input without changing its canonical value. */
             validate: isNumberType ? (value: string | number) => {
                 if (!value && value !== 0) return true; // Empty is allowed if not required
                 const num = typeof value === "string" ? parseFloat(value) : value;
@@ -71,15 +71,17 @@ export const TextInput = ({
                     variant="outlined"
                     fullWidth
                     slotProps={{ htmlInput: numberInputProps }}
+                    /** Keep the temporary editing value in sync with the form input. */
                     onChange={(e) => {
                         field.onChange(e);
                         if (isNumberType) {
                             setCurrentValue(e.target.value);
                         }
                     }}
+                    /** Replace the raw entry with the canonical rounded number on blur. */
                     onBlur={(event) => {
                         field.onBlur();
-                        
+
                         // Persist the corrected number in form state so every later surface receives it unchanged.
                         if (isNumberType) {
                             if (event.currentTarget.value !== "") {

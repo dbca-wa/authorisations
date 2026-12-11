@@ -35,7 +35,7 @@ export interface IQuestionnaireData {
  * Interface for a questionnaire document in JSON Schema structure
  */
 export interface IQuestionnaire {
-    schema_version: string;
+    schema_version: number;
     steps: IFormStep[];
 }
 

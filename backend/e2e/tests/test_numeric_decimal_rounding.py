@@ -3,6 +3,7 @@
 import json
 
 import pytest
+
 from applications.models import Application
 from processes.models import AuthorisationProcess
 from questionnaires.models import Questionnaire

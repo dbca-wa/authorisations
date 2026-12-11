@@ -30,7 +30,7 @@ def _normalise_answer_value(question: dict[str, Any], value: Any) -> str | None:
 
     Returns None for empty answers so the template can render a styled placeholder.
     Grid and file questions are handled by their own builders and never reach this
-    function, so only scalar, list, dict, checkbox, date, number, and empty cases 
+    function, so only scalar, list, dict, checkbox, date, number, and empty cases
     are covered here.
     """
     question_type = (question or {}).get("type")
@@ -77,7 +77,7 @@ def _build_grid_rows(
 
     Each row is a list of display strings aligned to the question's column definitions.
     Missing or non-list answers return an empty list so the template renders nothing.
-    Grid cells are formatted according to their column type and configuration.
+    Non-numeric cells retain their type-specific presentation; numeric cells render as stored.
     """
     if not isinstance(raw_value, list):
         return []
@@ -91,7 +91,7 @@ def _build_grid_rows(
 
         # Build one cell per column in definition order; normalise each cell value
         # as a simple scalar — grid cells never contain nested files or grids.
-        # Pass full column definition (including decimal_max_places) for number formatting
+        # Pass the full column definition for type-specific presentation; numeric values remain raw.
         cells = [
             _normalise_answer_value(
                 column,

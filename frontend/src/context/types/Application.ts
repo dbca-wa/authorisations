@@ -114,7 +114,7 @@ export interface IStepState {
  * This is essentially the current state of the form.
  */
 export interface IFormDocument {
-    schema_version: string;
+    schema_version: number;
     active_step: number;
     steps: IStepState[];
 }

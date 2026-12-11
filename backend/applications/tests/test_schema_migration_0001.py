@@ -12,14 +12,14 @@ Key design decision: JSON Schema `number` type accepts both integers and floats.
 Existing integer answers need NO transformation; they're already valid numbers.
 """
 
-import pytest
-from copy import deepcopy
 import importlib
+from copy import deepcopy
+
+import pytest
 from jsonschema import Draft202012Validator, ValidationError
 
-from schema_migration_framework.loader import get_migration
 from schema_migration_framework.executor import get_migrations_package_path
-
+from schema_migration_framework.loader import get_migration
 
 pytestmark = [pytest.mark.unit, pytest.mark.django_db]
 
@@ -38,33 +38,33 @@ def migration_0001():
 
 class TestMigration0001TargetSchema:
     """Test that target schema (v1) is correct and frozen."""
-    
+
     def test_target_schema_is_dict(self, migration_0001):
         """target_schema() returns a dict."""
         schema = migration_0001.target_schema()
         assert isinstance(schema, dict)
-    
+
     def test_target_schema_version_is_one(self, migration_0001):
         """target_schema has schema_version default of 1."""
         schema = migration_0001.target_schema()
         assert schema["properties"]["schema_version"]["default"] == 1
-    
+
     def test_target_schema_has_number_type_not_integer(self, migration_0001):
         """target_schema uses number type, not integer type."""
         schema = migration_0001.target_schema()
         primitives = schema["$defs"]["step_state"]["properties"]["answers"]["patternProperties"][r"^\d+\-\d+$"]["oneOf"]
-        
+
         # Find the numeric type definition
         types = [p.get("type") for p in primitives if isinstance(p.get("type"), str)]
-        
+
         assert "number" in types, "Schema must include 'number' type"
         assert "integer" not in types, "Schema must NOT include 'integer' type (removed in v1)"
-    
+
     def test_target_schema_number_has_minimum_zero_constraint(self, migration_0001):
         """target_schema number type has minimum: 0 constraint."""
         schema = migration_0001.target_schema()
         primitives = schema["$defs"]["step_state"]["properties"]["answers"]["patternProperties"][r"^\d+\-\d+$"]["oneOf"]
-        
+
         # Find the number type definition
         number_type = next((p for p in primitives if p.get("type") == "number"), None)
         assert number_type is not None, "number type must exist"
@@ -73,33 +73,33 @@ class TestMigration0001TargetSchema:
 
 class TestMigration0001PreviousSchema:
     """Test that previous schema (v0) snapshot is correct."""
-    
+
     def test_previous_schema_version_is_zero(self, migration_0001):
         """previous_schema has schema_version default of 0."""
         schema = migration_0001.previous_schema()
         assert schema["properties"]["schema_version"]["default"] == 0
-    
+
     def test_previous_schema_has_integer_type(self, migration_0001):
         """previous_schema uses integer type (not number)."""
         schema = migration_0001.previous_schema()
         primitives = schema["$defs"]["step_state"]["properties"]["answers"]["patternProperties"][r"^\d+\-\d+$"]["oneOf"]
-        
+
         types = [p.get("type") for p in primitives if isinstance(p.get("type"), str)]
-        
+
         assert "integer" in types, "v0 schema must include 'integer' type"
         assert "number" not in types, "v0 schema must NOT include 'number' type (added in v1)"
 
 
 class TestMigration0001ForwardTransform:
     """Test migration 0001 forward transform (v0 → v1)."""
-    
+
     def test_migrate_forward_raises_on_wrong_version(self, migration_0001):
         """migrate_forward raises TypeError if schema_version is not 0."""
         doc = {"schema_version": 1, "active_step": 0, "steps": []}
-        
+
         with pytest.raises(TypeError, match="Expected schema_version 0, got 1"):
             migration_0001.migrate_forward(doc)
-    
+
     def test_migrate_forward_simple_document_updates_version(self, migration_0001):
         """migrate_forward updates schema_version from 0 to 1."""
         doc = {
@@ -112,13 +112,13 @@ class TestMigration0001ForwardTransform:
                 }
             ]
         }
-        
+
         result = migration_0001.migrate_forward(doc)
-        
+
         assert result["schema_version"] == 1
         # Original unchanged
         assert doc["schema_version"] == 0
-    
+
     def test_migrate_forward_preserves_integer_answers(self, migration_0001):
         """migrate_forward preserves integer answer values without transformation."""
         doc = {
@@ -135,14 +135,14 @@ class TestMigration0001ForwardTransform:
                 }
             ]
         }
-        
+
         result = migration_0001.migrate_forward(doc)
-        
+
         # Integers should be unchanged (not transformed to floats)
         assert result["steps"][0]["answers"]["1-1"] == 42
         assert result["steps"][0]["answers"]["1-2"] == 100
         assert result["steps"][0]["answers"]["1-3"] == 0
-    
+
     def test_migrate_forward_preserves_grid_integer_answers(self, migration_0001):
         """migrate_forward preserves integer values in grid cells."""
         doc = {
@@ -160,9 +160,9 @@ class TestMigration0001ForwardTransform:
                 }
             ]
         }
-        
+
         result = migration_0001.migrate_forward(doc)
-        
+
         grid_rows = result["steps"][0]["answers"]["2-1"]
         assert grid_rows[0]["Column A"] == 10
         assert grid_rows[0]["Column B"] == 20
@@ -172,16 +172,16 @@ class TestMigration0001ForwardTransform:
 
 class TestMigration0001IntegersValidateAsNumbers:
     """Test that integers validate successfully against v1 number type schema.
-    
+
     This is the core design decision: JSON Schema `number` type accepts integers.
     No data transformation needed; existing integers remain valid.
     """
-    
+
     def test_integer_42_validates_against_number_type(self, migration_0001):
         """Integer 42 passes schema validation for number type (minimum: 0)."""
         schema = migration_0001.target_schema()
         validator = Draft202012Validator(schema)
-        
+
         doc = {
             "schema_version": 1,
             "active_step": 1,
@@ -192,15 +192,15 @@ class TestMigration0001IntegersValidateAsNumbers:
                 }
             ]
         }
-        
+
         # Should not raise ValidationError
         validator.validate(doc)
-    
+
     def test_integer_zero_validates_against_number_type(self, migration_0001):
         """Integer 0 passes schema validation (minimum: 0 allows 0)."""
         schema = migration_0001.target_schema()
         validator = Draft202012Validator(schema)
-        
+
         doc = {
             "schema_version": 1,
             "active_step": 1,
@@ -211,14 +211,14 @@ class TestMigration0001IntegersValidateAsNumbers:
                 }
             ]
         }
-        
+
         validator.validate(doc)
-    
+
     def test_integer_100_validates_against_number_type(self, migration_0001):
         """Integer 100 passes schema validation for number type."""
         schema = migration_0001.target_schema()
         validator = Draft202012Validator(schema)
-        
+
         doc = {
             "schema_version": 1,
             "active_step": 1,
@@ -229,14 +229,14 @@ class TestMigration0001IntegersValidateAsNumbers:
                 }
             ]
         }
-        
+
         validator.validate(doc)
-    
+
     def test_float_3_14_validates_against_number_type(self, migration_0001):
         """Float 3.14 passes schema validation for number type."""
         schema = migration_0001.target_schema()
         validator = Draft202012Validator(schema)
-        
+
         doc = {
             "schema_version": 1,
             "active_step": 1,
@@ -247,14 +247,14 @@ class TestMigration0001IntegersValidateAsNumbers:
                 }
             ]
         }
-        
+
         validator.validate(doc)
-    
+
     def test_float_2_5_validates_against_number_type(self, migration_0001):
         """Float 2.5 passes schema validation for number type."""
         schema = migration_0001.target_schema()
         validator = Draft202012Validator(schema)
-        
+
         doc = {
             "schema_version": 1,
             "active_step": 1,
@@ -265,14 +265,14 @@ class TestMigration0001IntegersValidateAsNumbers:
                 }
             ]
         }
-        
+
         validator.validate(doc)
-    
+
     def test_negative_number_fails_minimum_constraint(self, migration_0001):
         """Negative numbers fail minimum: 0 constraint."""
         schema = migration_0001.target_schema()
         validator = Draft202012Validator(schema)
-        
+
         doc = {
             "schema_version": 1,
             "active_step": 1,
@@ -283,15 +283,15 @@ class TestMigration0001IntegersValidateAsNumbers:
                 }
             ]
         }
-        
+
         with pytest.raises(ValidationError):
             validator.validate(doc)
-    
+
     def test_integers_in_grid_validate_as_numbers(self, migration_0001):
         """Integer values in grid cells validate as numbers."""
         schema = migration_0001.target_schema()
         validator = Draft202012Validator(schema)
-        
+
         doc = {
             "schema_version": 1,
             "active_step": 1,
@@ -307,14 +307,14 @@ class TestMigration0001IntegersValidateAsNumbers:
                 }
             ]
         }
-        
+
         validator.validate(doc)
-    
+
     def test_mixed_integers_and_floats_validate(self, migration_0001):
         """Mixed integer and float values in same document validate."""
         schema = migration_0001.target_schema()
         validator = Draft202012Validator(schema)
-        
+
         doc = {
             "schema_version": 1,
             "active_step": 1,
@@ -332,20 +332,20 @@ class TestMigration0001IntegersValidateAsNumbers:
                 }
             ]
         }
-        
+
         validator.validate(doc)
 
 
 class TestMigration0001BackwardMigration:
     """Test migration 0001 backward migration with safety checks (data loss prevention)."""
-    
+
     def test_migrate_backward_raises_on_wrong_version(self, migration_0001):
         """migrate_backward raises TypeError if schema_version is not 1."""
         doc = {"schema_version": 0, "active_step": 0, "steps": []}
-        
+
         with pytest.raises(TypeError, match="Expected schema_version 1, got 0"):
             migration_0001.migrate_backward(doc)
-    
+
     def test_migrate_backward_succeeds_with_integers_only(self, migration_0001):
         """migrate_backward succeeds if document contains only integers (no decimals)."""
         doc = {
@@ -362,15 +362,15 @@ class TestMigration0001BackwardMigration:
                 }
             ]
         }
-        
+
         result = migration_0001.migrate_backward(doc)
-        
+
         assert result["schema_version"] == 0
         # Integers should remain unchanged
         assert result["steps"][0]["answers"]["1-1"] == 42
         assert result["steps"][0]["answers"]["1-2"] == 100
         assert result["steps"][0]["answers"]["1-3"] == 0
-    
+
     def test_migrate_backward_refuses_decimal_in_root_question(self, migration_0001):
         """migrate_backward raises ValueError if document contains decimal in root question."""
         doc = {
@@ -385,10 +385,10 @@ class TestMigration0001BackwardMigration:
                 }
             ]
         }
-        
+
         with pytest.raises(ValueError, match="Cannot rollback to v0.*decimal values"):
             migration_0001.migrate_backward(doc)
-    
+
     def test_migrate_backward_refuses_decimal_in_grid_cell(self, migration_0001):
         """migrate_backward raises ValueError if grid cell contains decimal."""
         doc = {
@@ -405,10 +405,10 @@ class TestMigration0001BackwardMigration:
                 }
             ]
         }
-        
+
         with pytest.raises(ValueError, match="Cannot rollback to v0.*decimal values"):
             migration_0001.migrate_backward(doc)
-    
+
     def test_migrate_backward_error_message_includes_location(self, migration_0001):
         """migrate_backward error message includes exact location of decimal values."""
         doc = {
@@ -423,15 +423,15 @@ class TestMigration0001BackwardMigration:
                 }
             ]
         }
-        
+
         with pytest.raises(ValueError) as exc_info:
             migration_0001.migrate_backward(doc)
-        
+
         error_msg = str(exc_info.value)
         assert "Step 0" in error_msg
         assert "Question 1-1" in error_msg
         assert "3.14" in error_msg
-    
+
     def test_migrate_backward_error_includes_grid_location(self, migration_0001):
         """migrate_backward error includes exact grid row and column location."""
         doc = {
@@ -448,15 +448,15 @@ class TestMigration0001BackwardMigration:
                 }
             ]
         }
-        
+
         with pytest.raises(ValueError) as exc_info:
             migration_0001.migrate_backward(doc)
-        
+
         error_msg = str(exc_info.value)
         assert "Grid Row 0" in error_msg
         assert "Column 'Rate'" in error_msg
         assert "2.5" in error_msg
-    
+
     def test_migrate_backward_converts_whole_number_floats_to_ints(self, migration_0001):
         """migrate_backward converts floats with no fractional part (like 42.0) to ints."""
         doc = {
@@ -472,14 +472,14 @@ class TestMigration0001BackwardMigration:
                 }
             ]
         }
-        
+
         result = migration_0001.migrate_backward(doc)
-        
+
         # Should convert to integers
         assert result["steps"][0]["answers"]["1-1"] == 42
         assert result["steps"][0]["answers"]["1-2"] == 100
         assert isinstance(result["steps"][0]["answers"]["1-1"], int)
-    
+
     def test_migrate_backward_refuses_mixed_decimals_and_integers(self, migration_0001):
         """migrate_backward refuses if ANY decimal exists, even with integers present."""
         doc = {
@@ -496,10 +496,10 @@ class TestMigration0001BackwardMigration:
                 }
             ]
         }
-        
+
         with pytest.raises(ValueError, match="Cannot rollback to v0.*decimal values"):
             migration_0001.migrate_backward(doc)
-    
+
     def test_migrate_backward_refuses_multiple_decimal_locations(self, migration_0001):
         """migrate_backward reports all decimal locations in error message."""
         doc = {
@@ -515,10 +515,10 @@ class TestMigration0001BackwardMigration:
                 }
             ]
         }
-        
+
         with pytest.raises(ValueError) as exc_info:
             migration_0001.migrate_backward(doc)
-        
+
         error_msg = str(exc_info.value)
         # Should mention both decimal values
         assert "3.14" in error_msg
@@ -527,7 +527,7 @@ class TestMigration0001BackwardMigration:
 
 class TestMigration0001Idempotency:
     """Test that forward migration is idempotent (applying twice doesn't change result)."""
-    
+
     def test_forward_migration_idempotent(self, migration_0001):
         """Applying migrate_forward twice on a migrated doc yields same result."""
         doc = {
@@ -540,10 +540,10 @@ class TestMigration0001Idempotency:
                 }
             ]
         }
-        
+
         # First migration: v0 → v1
         result1 = migration_0001.migrate_forward(deepcopy(doc))
-        
+
         # Second migration would fail because schema_version is 1 (not 0)
         # This is expected behavior: migrations are one-way
         with pytest.raises(TypeError):

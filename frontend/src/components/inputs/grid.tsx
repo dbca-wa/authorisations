@@ -197,10 +197,10 @@ type NumberEditCellProps = GridRenderEditCellParams & {
  * - Applies rounding only on blur (when user leaves the field)
  * - Supports HTML5 step attribute based on decimal_max_places
  */
-const NumberEditCell = ({ 
-    id, 
-    field, 
-    value, 
+const NumberEditCell = ({
+    id,
+    field,
+    value,
     api,
     decimalPlaces,
 }: NumberEditCellProps) => {
@@ -452,11 +452,11 @@ const getHeaders = ({
         column: IGridQuestionColumn
     ): GridColDef['renderEditCell'] => {
         if (column.type === "textarea") {
-            return (params: GridRenderEditCellParams) => 
+            return (params: GridRenderEditCellParams) =>
                 <LongTextDialogEditCell {...params} onApply={onLongTextApply} />;
         }
         if (column.type === "number") {
-            return (params: GridRenderEditCellParams) => 
+            return (params: GridRenderEditCellParams) =>
                 <NumberEditCell {...params} decimalPlaces={column.decimal_max_places} />;
         }
         return undefined;
@@ -464,7 +464,7 @@ const getHeaders = ({
 
     /**
      * Get the appropriate render function for displaying a grid cell based on column type.
-     * Handles number formatting and text abbreviation for display-only cells.
+     * Displays stored numbers unchanged and abbreviates text-like display-only cells.
      */
     const getRenderCell = (
         column: IGridQuestionColumn

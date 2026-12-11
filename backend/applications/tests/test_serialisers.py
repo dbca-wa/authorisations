@@ -5,9 +5,6 @@ from unittest.mock import patch
 
 from django.test import RequestFactory, TestCase
 from django.utils import timezone
-from processes.models import AuthorisationProcess
-from questionnaires.models import Questionnaire
-from users.models import User
 
 from applications.models import Application, ApplicationAttachment
 from applications.schema import SCHEMA_VERSION
@@ -16,6 +13,9 @@ from applications.serialisers import (
     AttachmentSerialiser,
 )
 from applications.statuses import ApplicationStatus
+from processes.models import AuthorisationProcess
+from questionnaires.models import Questionnaire
+from users.models import User
 
 
 class AttachmentSerialiserTests(TestCase):
@@ -289,8 +289,8 @@ class ApplicationSerialiserValidationTests(TestCase):
         self.assertFalse(serializer.is_valid())
 
 
-class ApplicationSerialiserDefensiveRoundingTests(TestCase):
-    """Test ApplicationSerialiser defensive rounding of numeric values."""
+class ApplicationSerialiserNumericPreservationTests(TestCase):
+    """Test that document validation preserves canonical numeric values."""
 
     def setUp(self):
         """Create test fixtures."""
@@ -321,8 +321,8 @@ class ApplicationSerialiserDefensiveRoundingTests(TestCase):
             status=ApplicationStatus.DRAFT,
         )
 
-    def test_defensive_rounding_keeps_integers_as_integers(self):
-        """Defensive rounding preserves integer values without converting to floats."""
+    def test_document_validation_preserves_integer_answer(self):
+        """Keep an integer answer unchanged during document validation."""
         serializer = ApplicationSerialiser(self.application)
         document = {
             "schema_version": SCHEMA_VERSION,
@@ -331,11 +331,10 @@ class ApplicationSerialiserDefensiveRoundingTests(TestCase):
         }
 
         result = serializer.validate_document(document)
-        # Verify the rounded document preserves the integer
         self.assertEqual(result["steps"][0]["answers"]["1-1"], 42)
 
-    def test_defensive_rounding_handles_floats_within_precision(self):
-        """Defensive rounding preserves floats within 10 decimal places."""
+    def test_document_validation_preserves_root_number(self):
+        """Keep a canonical root numeric answer unchanged."""
         serializer = ApplicationSerialiser(self.application)
         document = {
             "schema_version": SCHEMA_VERSION,
@@ -346,8 +345,8 @@ class ApplicationSerialiserDefensiveRoundingTests(TestCase):
         result = serializer.validate_document(document)
         self.assertEqual(result["steps"][0]["answers"]["1-1"], 2.44)
 
-    def test_defensive_rounding_rounds_extreme_precision_down(self):
-        """Defensive rounding rounds down when excess precision is 0-4."""
+    def test_document_validation_does_not_apply_a_second_rounding_policy(self):
+        """Preserve a numeric answer even when callers bypass the frontend boundary."""
         serializer = ApplicationSerialiser(self.application)
         # Create a value with 15 decimal places (exceeds 10-place limit)
         value_with_excess = 2.123456789012345  # 15 decimal places
@@ -358,29 +357,13 @@ class ApplicationSerialiserDefensiveRoundingTests(TestCase):
         }
 
         result = serializer.validate_document(document)
-        # Should be rounded to 10 decimal places
-        rounded_value = result["steps"][0]["answers"]["1-1"]
-        self.assertEqual(rounded_value, 2.1234567890)
+        self.assertEqual(
+            result["steps"][0]["answers"]["1-1"],
+            value_with_excess,
+        )
 
-    def test_defensive_rounding_rounds_extreme_precision_up(self):
-        """Defensive rounding rounds up when excess precision is 5+."""
-        serializer = ApplicationSerialiser(self.application)
-        # Create a value that rounds up: 2.123456789555... truncates to 2.1234567896
-        value_with_excess = 2.123456789555555  # 15 decimal places
-        document = {
-            "schema_version": SCHEMA_VERSION,
-            "active_step": 0,
-            "steps": [{"is_valid": True, "answers": {"1-1": value_with_excess}}],
-        }
-
-        result = serializer.validate_document(document)
-        # Should be rounded to 10 decimal places
-        rounded_value = result["steps"][0]["answers"]["1-1"]
-        # 2.1234567896 (rounded from 2.123456789555...)
-        self.assertAlmostEqual(rounded_value, 2.1234567896, places=10)
-
-    def test_defensive_rounding_handles_grid_rows(self):
-        """Defensive rounding applies to grid row answers."""
+    def test_document_validation_preserves_grid_numbers(self):
+        """Keep canonical grid numeric values unchanged."""
         serializer = ApplicationSerialiser(self.application)
         document = {
             "schema_version": SCHEMA_VERSION,
@@ -392,12 +375,16 @@ class ApplicationSerialiserDefensiveRoundingTests(TestCase):
         }
 
         result = serializer.validate_document(document)
-        rounded_grid = result["steps"][0]["answers"]["1-1"]
-        self.assertEqual(rounded_grid[0]["1"], 2.1234567890)
-        self.assertEqual(rounded_grid[1]["1"], 3.9876543211)
+        self.assertEqual(
+            result["steps"][0]["answers"]["1-1"],
+            [
+                {"1": 2.123456789012345},
+                {"1": 3.987654321098765},
+            ],
+        )
 
-    def test_defensive_rounding_handles_mixed_data_types(self):
-        """Defensive rounding handles documents with mixed data types."""
+    def test_document_validation_preserves_mixed_data_types(self):
+        """Preserve numeric values alongside other answer types."""
         serializer = ApplicationSerialiser(self.application)
         document = {
             "schema_version": SCHEMA_VERSION,
@@ -420,41 +407,4 @@ class ApplicationSerialiserDefensiveRoundingTests(TestCase):
         self.assertEqual(answers["1-2"], 2.5)
         self.assertEqual(answers["1-3"], "text")
         self.assertEqual(answers["1-4"], True)
-        self.assertEqual(answers["1-5"], 1.1234567890)
-
-    def test_defensive_rounding_handles_nested_structures(self):
-        """Defensive rounding recursively processes nested structures."""
-        serializer = ApplicationSerialiser(self.application)
-        document = {
-            "schema_version": SCHEMA_VERSION,
-            "active_step": 0,
-            "steps": [{
-                "is_valid": True,
-                "answers": {
-                    "1-1": [
-                        {"1": 1.987654321098765}
-                    ]
-                }
-            }],
-        }
-
-        result = serializer.validate_document(document)
-        nested_value = result["steps"][0]["answers"]["1-1"][0]["1"]
-        self.assertEqual(nested_value, 1.9876543211)
-
-    def test_defensive_rounding_handles_empty_structures(self):
-        """Defensive rounding handles empty lists and dicts."""
-        serializer = ApplicationSerialiser(self.application)
-        document = {
-            "schema_version": SCHEMA_VERSION,
-            "active_step": 0,
-            "steps": [{
-                "is_valid": True,
-                "answers": {}
-            }],
-        }
-
-        result = serializer.validate_document(document)
-        answers = result["steps"][0]["answers"]
-        self.assertEqual(answers, {})
-
+        self.assertEqual(answers["1-5"], 1.123456789012345)

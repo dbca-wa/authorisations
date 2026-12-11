@@ -11,7 +11,7 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "test:unit": "vitest run --exclude=\"src/**/*.integration.test.ts\" --exclude=\"src/**/*.integration.test.tsx\"",
-    "test:integration": "vitest run --include=\"src/**/*.integration.test.ts\" --include=\"src/**/*.integration.test.tsx\"",
+    "test:integration": "vitest run integration.test",
     "preview": "vite preview"
   },
   "dependencies": {

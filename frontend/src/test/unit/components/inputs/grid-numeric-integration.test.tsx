@@ -1,9 +1,9 @@
 /**
  * Integration tests for numeric input handling with decimal_max_places.
- * 
+ *
  * Tests the actual component behavior:
  * - NumberEditCell blur-based rounding
- * - Grid display formatting (no padding)
+ * - Grid raw display of the stored value
  * - Text input blur-based rounding
  * - FormReviewPage numeric display
  * - Edge cases and user interactions

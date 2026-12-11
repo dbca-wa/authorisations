@@ -60,7 +60,7 @@ export const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, 
  * Currently unused but retained for future testing scenarios.
  */
 export const _withDelay = <T,>(promise: Promise<T>, seconds: number): Promise<T> => {
-    return promise.then(result => 
+    return promise.then(result =>
         new Promise(resolve => setTimeout(() => resolve(result), seconds * 1000))
     );
 };
@@ -80,9 +80,9 @@ export const VisuallyHiddenInput = styled('input')({
 
 
 /**
- * Helper to get file icon based on its extension. 
- * 
- * @param fileName 
+ * Helper to get file icon based on its extension.
+ *
+ * @param fileName
  * @returns icon name for the file type or a default icon if the type is not recognized
  */
 export const getIconFromFilename = (filename: string): ReactElement => {
@@ -108,23 +108,23 @@ export const getIconFromFilename = (filename: string): ReactElement => {
 
 /**
  * Helper to format file size in bytes to human-readable format.
- * 
+ *
  * @param bytes - File size in bytes
  * @returns Formatted string (e.g., "1.5 MB", "256 KB")
  */
 export const formatFileSize = (bytes: number): string => {
     if (bytes === 0) return "0 B";
-    
+
     const units = ["B", "KB", "MB", "GB"];
     const size = Math.abs(bytes);
     let unitIndex = 0;
     let value = size;
-    
+
     while (value >= 1024 && unitIndex < units.length - 1) {
         value /= 1024;
         unitIndex++;
     }
-    
+
     // Round to 1 decimal place for better readability
     const rounded = Math.round(value * 10) / 10;
     return `${rounded} ${units[unitIndex]}`;
@@ -132,57 +132,30 @@ export const formatFileSize = (bytes: number): string => {
 
 /**
  * Round a numeric value to the configured decimal places.
- * Clamps the decimal places between 0 and 10. Uses standard rounding (round half up).
- * Uses a double-rounding technique to handle floating-point precision issues:
- * - First rounds to (dp + 1) decimals
- * - Then rounds to dp decimals
- * This ensures 2.445 rounds to 2.45 (not 2.44 due to binary representation).
- * 
+ * Clamps the decimal places between 0 and 10 and applies round-half-up semantics.
+ * Exponent shifting avoids binary floating-point distortion without pre-rounding
+ * values below the intended half boundary.
+ *
  * @param value - The number to round
  * @param decimalPlaces - The number of decimal places (null/undefined defaults to 0)
  * @returns The rounded value
  */
 export const roundToDecimalPlaces = (value: number, decimalPlaces: number | null | undefined): number => {
     const dp = Math.max(0, Math.min(10, (decimalPlaces ?? 0)));
-    const factor = Math.pow(10, dp);
-    const factor10 = Math.pow(10, dp + 1);
-    // Double rounding: first to (dp+1), then to dp
-    // This handles floating-point precision issues gracefully
-    return Math.round(Math.round(value * factor10) / 10) / factor;
-};
+    if (!Number.isFinite(value)) return value;
 
-/**
- * Format a numeric value for display without padding zeros.
- * Only applies rounding if the value exceeds the configured decimal places.
- * Returns the value as a string without unnecessary trailing zeros.
- * 
- * Examples:
- * - formatNumberWithoutPadding(42, 2) → "42" (no padding needed)
- * - formatNumberWithoutPadding(2.44, 3) → "2.44" (within precision, no padding)
- * - formatNumberWithoutPadding(2.445, 2) → "2.45" (rounded down from 3 decimals to 2)
- * - formatNumberWithoutPadding(2.455, 2) → "2.46" (rounded up from 3 decimals to 2)
- * 
- * @param value - The number to format
- * @param decimalPlaces - Maximum allowed decimal places (null/undefined defaults to 0)
- * @returns Formatted string without padding
- */
-export const formatNumberWithoutPadding = (value: number, decimalPlaces: number | null | undefined): string => {
-    const rounded = roundToDecimalPlaces(value, decimalPlaces);
-    return rounded.toString();
+    const [coefficient, exponent = "0"] = value.toString().split("e");
+    const shifted = Number(`${coefficient}e${Number(exponent) + dp}`);
+    const rounded = Math.round(shifted);
+    const [roundedCoefficient, roundedExponent = "0"] = rounded.toString().split("e");
+    return Number(`${roundedCoefficient}e${Number(roundedExponent) - dp}`);
 };
 
 /**
  * Calculate the HTML5 step attribute value for number inputs based on current value and max precision.
- * 
- * The step size adapts to the current value's precision:
- * - For 42: step by 1 (integer precision)
- * - For 42.1: step by 0.1 (tenths)
- * - For 42.12: step by 0.01 (hundredths)
- * - For 42.123: step by 0.001 (thousandths, respecting decimal_max_places)
- * 
- * This provides intuitive spinner behavior where users expect "up" to increment
- * at the same precision level as the value they entered.
- * 
+ *
+ * The step size adapts to the current value's precision and caps the precision at the configured maximum.
+ *
  * @param currentValue - The current numeric value (can be null/0)
  * @param maxDecimalPlaces - Maximum allowed decimal places (capped at 10)
  * @returns Step value as a number suitable for HTML step attribute
@@ -192,32 +165,31 @@ export const getNumberStep = (
     maxDecimalPlaces: number | null | undefined
 ): number => {
     const maxDp = Math.max(0, Math.min(10, (maxDecimalPlaces ?? 0)));
-    
+
     // If no current value, default to stepping by 1
     if (currentValue === null || currentValue === undefined || currentValue === '') {
         return 1;
     }
-    
+
     const numValue = typeof currentValue === 'string' ? parseFloat(currentValue) : currentValue;
-    
+
     // If parsing fails or value is 0, default to 1
     if (isNaN(numValue) || numValue === 0) {
         return 1;
     }
-    
+
     // Detect decimal places in current value
     const valueStr = Math.abs(numValue).toString();
     const decimalIndex = valueStr.indexOf('.');
-    
+
     if (decimalIndex === -1) {
         // Integer value - step by 1
         return 1;
     }
-    
+
     // Calculate decimal places in the current value
     const decimalsInValue = valueStr.length - decimalIndex - 1;
-    
-    // Step size is 10^(-decimalsInValue), but capped at max decimal places
+    // Step size is 10^(-decimalsInValue), capped at max decimal places
     const stepDecimalPlaces = Math.min(decimalsInValue, maxDp);
     return Math.pow(10, -stepDecimalPlaces);
 };
