@@ -3,7 +3,6 @@ import Box from "@mui/material/Box";
 import FormHelperText from "@mui/material/FormHelperText";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
-import React from "react";
 
 import { Controller } from "react-hook-form";
 import { ERROR_MSG } from "../../context/Constants";
@@ -32,12 +31,6 @@ export const TextInput = ({
     // For number inputs, derive step and other numeric-specific attributes
     const isNumberType = question.o.type === "number";
     const decimalPlaces = question.o.config?.decimal_max_places ?? 0;
-    const [currentValue, setCurrentValue] = React.useState<string>("");
-
-    const numberInputProps = isNumberType ? {
-        step: getNumberStep(currentValue || undefined, decimalPlaces),
-        min: 0, // Non-negative constraint
-    } : undefined;
 
     return <Controller
         name={question.key}
@@ -70,14 +63,13 @@ export const TextInput = ({
                     error={fieldState.invalid}
                     variant="outlined"
                     fullWidth
-                    slotProps={{ htmlInput: numberInputProps }}
-                    /** Keep the temporary editing value in sync with the form input. */
-                    onChange={(e) => {
-                        field.onChange(e);
-                        if (isNumberType) {
-                            setCurrentValue(e.target.value);
-                        }
+                    slotProps={{
+                        htmlInput: isNumberType ? {
+                            step: getNumberStep(field.value, decimalPlaces),
+                            min: 0,
+                        } : undefined,
                     }}
+                    onChange={field.onChange}
                     /** Replace the raw entry with the canonical rounded number on blur. */
                     onBlur={(event) => {
                         field.onBlur();
@@ -88,7 +80,6 @@ export const TextInput = ({
                                 const enteredValue = Number(event.currentTarget.value);
                                 if (!Number.isNaN(enteredValue)) {
                                     const roundedValue = roundToDecimalPlaces(enteredValue, decimalPlaces);
-                                    setCurrentValue(String(roundedValue));
                                     field.onChange(roundedValue);
                                 }
                             }
