@@ -44,6 +44,92 @@ describe("TextInput", () => {
   });
 
   describe("Numeric input - Decimal rounding on blur", () => {
+    it("shows invalid-number validation instead of required when number input has bad text", async () => {
+      const question = makeQuestion({
+        label: "Numeric required",
+        type: "number",
+        is_required: true,
+        config: { decimal_max_places: 2 },
+      });
+
+      renderWithForm({ ui: <TextInput question={question} /> });
+
+      const input = screen.getByLabelText(/1\. Numeric required/) as HTMLInputElement;
+      Object.defineProperty(input, "validity", {
+        configurable: true,
+        value: { ...input.validity, badInput: true },
+      });
+      fireEvent.change(input, { target: { value: "12asd" } });
+      fireEvent.blur(input);
+      fireEvent.click(screen.getByRole("button", { name: "Submit" }));
+
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent(ERROR_MSG.invalidNumber);
+      expect(alert).not.toHaveTextContent(ERROR_MSG.required);
+    });
+
+    it("switches from required to invalid-number when bad numeric input is entered", async () => {
+      const question = makeQuestion({
+        label: "Numeric required transition",
+        type: "number",
+        is_required: true,
+        config: { decimal_max_places: 2 },
+      });
+
+      renderWithForm({ ui: <TextInput question={question} /> });
+
+      fireEvent.click(screen.getByRole("button", { name: "Submit" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent(ERROR_MSG.required);
+
+      const input = screen.getByLabelText(/1\. Numeric required transition/) as HTMLInputElement;
+      Object.defineProperty(input, "validity", {
+        configurable: true,
+        value: { ...input.validity, badInput: true },
+      });
+
+      fireEvent.change(input, { target: { value: "12asd" } });
+      fireEvent.blur(input);
+      fireEvent.click(screen.getByRole("button", { name: "Submit" }));
+
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent(ERROR_MSG.invalidNumber);
+      expect(alert).not.toHaveTextContent(ERROR_MSG.required);
+    });
+
+    it("returns to required after clearing an invalid numeric value", async () => {
+      const question = makeQuestion({
+        label: "Numeric required clear flow",
+        type: "number",
+        is_required: true,
+        config: { decimal_max_places: 2 },
+      });
+
+      renderWithForm({ ui: <TextInput question={question} /> });
+
+      const input = screen.getByLabelText(/1\. Numeric required clear flow/) as HTMLInputElement;
+      Object.defineProperty(input, "validity", {
+        configurable: true,
+        value: { ...input.validity, badInput: true },
+      });
+
+      fireEvent.change(input, { target: { value: "12asd" } });
+      fireEvent.blur(input);
+      fireEvent.click(screen.getByRole("button", { name: "Submit" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent(ERROR_MSG.invalidNumber);
+
+      Object.defineProperty(input, "validity", {
+        configurable: true,
+        value: { ...input.validity, badInput: false },
+      });
+      fireEvent.change(input, { target: { value: "" } });
+      fireEvent.blur(input);
+      fireEvent.click(screen.getByRole("button", { name: "Submit" }));
+
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent(ERROR_MSG.required);
+      expect(alert).not.toHaveTextContent(ERROR_MSG.invalidNumber);
+    });
+
     it("stores the rounded numeric value in form state", async () => {
       const user = userEvent.setup();
       const question = makeQuestion({

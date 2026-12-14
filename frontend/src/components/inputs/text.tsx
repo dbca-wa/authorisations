@@ -40,13 +40,17 @@ export const TextInput = ({
         // submitted data contains an empty string instead of undefined.
         defaultValue=""
         rules={{
-            required: question.o.is_required ? ERROR_MSG.required : false,
+            required: !isNumberType && question.o.is_required ? ERROR_MSG.required : false,
             /** Validate numeric input without changing its canonical value. */
             validate: isNumberType ? (value: string | number) => {
-                if (!value && value !== 0) return true; // Empty is allowed if not required
+                const inputElement = document.getElementById(`field-${question.key}`) as HTMLInputElement | null;
+                if (inputElement?.validity.badInput) return ERROR_MSG.invalidNumber;
+                if (!value && value !== 0) {
+                    return question.o.is_required ? ERROR_MSG.required : true;
+                }
                 const num = typeof value === "string" ? parseFloat(value) : value;
-                if (isNaN(num)) return "Invalid number";
-                if (num < 0) return "Number must be non-negative";
+                if (isNaN(num)) return ERROR_MSG.invalidNumber;
+                if (num < 0) return ERROR_MSG.nonNegative;
                 return true;
             } : undefined,
         }}
