@@ -48,7 +48,12 @@ declare module '@mui/x-data-grid' {
     }
 }
 
-// Helper to convert date strings to Date objects for DataGrid
+/**
+ * Convert persisted grid rows into DataGrid-ready rows.
+ *
+ * Adds internal row metadata and maps date-string cells to Date objects so the
+ * DataGrid date column type can edit and display them correctly.
+ */
 const toGridRows = (value: GridRowsProp, question: Question): GridRowsProp => {
     // Check if value is an array
     if (!Array.isArray(value)) {
@@ -284,6 +289,12 @@ const NumberEditCell = ({
     );
 };
 
+/**
+ * Render a grid question input with row editing, validation, and form syncing.
+ *
+ * Owns DataGrid row state and keeps React Hook Form values aligned with edited
+ * rows, including date serialisation and numeric canonicalisation.
+ */
 export const GridInput = ({
     question,
 }: {
@@ -476,6 +487,12 @@ export const GridInput = ({
 }
 
 
+/**
+ * Build DataGrid column definitions from questionnaire grid configuration.
+ *
+ * Maps domain column types to DataGrid column types and wires cell renderers
+ * and row action handlers for edit, save, cancel, and delete workflows.
+ */
 const getHeaders = ({
     question,
     rowModesModel,
@@ -580,6 +597,12 @@ const getHeaders = ({
     return columns;
 }
 
+/**
+ * Create a new default row object for the configured grid columns.
+ *
+ * Uses type-aware defaults so newly added rows begin in a valid editable
+ * state while preserving the existing form contract.
+ */
 const getEmptyRow = (question: Question) => {
     const row: { [key: string]: PrimitiveType } = {};
     // Populate the row with values
@@ -602,6 +625,12 @@ const getEmptyRow = (question: Question) => {
     return row;
 }
 
+/**
+ * Return row action items for DataGrid action columns.
+ *
+ * Switches between edit-mode actions (save/cancel) and view-mode actions
+ * (edit/delete) based on the row mode.
+ */
 const getEditActions = ({
     id,
     isInEditMode,
@@ -657,6 +686,12 @@ const getEditActions = ({
 }
 
 
+/**
+ * Render the custom grid footer with an "Add Record" action.
+ *
+ * Appends a new row using configured defaults and immediately opens row edit
+ * mode, focusing the first editable field.
+ */
 const CustomFooterComponent = (props: GridSlotProps['footer']) => {
     const { setRows, setRowModesModel, emptyRow } = props;
     // First field to focus on
