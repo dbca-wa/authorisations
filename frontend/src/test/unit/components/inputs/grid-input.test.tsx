@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { GridInput } from "../../../../components/inputs/grid";
+import { ERROR_MSG } from "../../../../context/Constants";
 import { makeQuestion, renderWithForm } from "./helpers";
 
 const buildGridQuestion = (overrides: Record<string, unknown> = {}) =>
@@ -634,6 +635,119 @@ describe("GridInput", () => {
   });
 
   describe("Grid numeric columns - Decimal rounding and form state storage", () => {
+    it("preserves and validates 1asd entered in an active grid numeric cell", async () => {
+      const user = userEvent.setup();
+      const question = makeQuestion({
+        type: "grid",
+        label: "Measurements",
+        is_required: true,
+        config: {
+          grid_columns: [
+            { label: "Value", type: "number", decimal_max_places: 3 },
+          ],
+        },
+      });
+
+      renderWithForm({
+        ui: <GridInput question={question} />,
+      });
+
+      await user.click(screen.getByRole("button", { name: "Add Record" }));
+      const input = screen.getByRole("spinbutton") as HTMLInputElement;
+      await user.type(input, "1asd");
+      expect(input).toHaveAttribute("aria-invalid", "true");
+      expect(screen.getByText(ERROR_MSG.invalidNumber)).toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Save" }));
+      await user.click(screen.getByRole("button", { name: "Submit" }));
+
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent(ERROR_MSG.invalidNumber);
+    });
+
+    it("keeps an invalid active grid numeric value available for validation", async () => {
+      const user = userEvent.setup();
+      const question = makeQuestion({
+        type: "grid",
+        label: "Measurements",
+        is_required: true,
+        config: {
+          grid_columns: [
+            { label: "Value", type: "number", decimal_max_places: 3 },
+          ],
+        },
+      });
+
+      renderWithForm({
+        ui: <GridInput question={question} />,
+      });
+
+      await user.click(screen.getByRole("button", { name: "Add Record" }));
+      const input = screen.getByRole("spinbutton") as HTMLInputElement;
+      await user.clear(input);
+      await user.type(input, "-2");
+      await user.click(screen.getByRole("button", { name: "Save" }));
+      await user.click(screen.getByRole("button", { name: "Submit" }));
+
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent(ERROR_MSG.nonNegative);
+    });
+
+    it("shows invalid-number validation for an invalid grid numeric value", async () => {
+      const question = makeQuestion({
+        type: "grid",
+        label: "Measurements",
+        is_required: true,
+        config: {
+          grid_columns: [
+            { label: "Value", type: "number", decimal_max_places: 3 },
+          ],
+        },
+      });
+
+      renderWithForm({
+        ui: <GridInput question={question} />,
+        defaultValues: {
+          0: {
+            "0-0": [{ Value: "12asd" }],
+          },
+        },
+      });
+
+      fireEvent.click(screen.getByRole("button", { name: "Submit" }));
+
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent(ERROR_MSG.invalidNumber);
+      expect(alert).not.toHaveTextContent("At least one record must be provided.");
+    });
+
+    it("shows non-negative validation for a negative grid numeric value", async () => {
+      const question = makeQuestion({
+        type: "grid",
+        label: "Measurements",
+        is_required: true,
+        config: {
+          grid_columns: [
+            { label: "Value", type: "number", decimal_max_places: 3 },
+          ],
+        },
+      });
+
+      renderWithForm({
+        ui: <GridInput question={question} />,
+        defaultValues: {
+          0: {
+            "0-0": [{ Value: -2 }],
+          },
+        },
+      });
+
+      fireEvent.click(screen.getByRole("button", { name: "Submit" }));
+
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent(ERROR_MSG.nonNegative);
+      expect(alert).not.toHaveTextContent(ERROR_MSG.invalidNumber);
+    });
+
     it("renders the stored numeric value without display-time rounding", () => {
       const question = makeQuestion({
         type: "grid",
@@ -723,7 +837,7 @@ describe("GridInput", () => {
       await user.click(document.body);
 
       await waitFor(() => {
-        expect(input).toHaveValue(42.123);
+        expect(input).toHaveValue("42.123");
       });
     });
 

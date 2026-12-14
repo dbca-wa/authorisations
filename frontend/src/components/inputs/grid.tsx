@@ -30,7 +30,7 @@ import { GridRowModes } from '@mui/x-data-grid/models';
 import { useController, type ValidateResult } from 'react-hook-form';
 import { v6 as uuidv6 } from 'uuid';
 import { useDialog } from '../../context/Hooks';
-import { NOT_PROVIDED } from '../../context/Constants';
+import { ERROR_MSG, NOT_PROVIDED } from '../../context/Constants';
 import { type PrimitiveType } from "../../context/types/Generic";
 import { Question, type IGridQuestionColumn } from "../../context/types/Questionnaire";
 import { assert, roundToDecimalPlaces, getNumberStep } from '../../context/Utils';
@@ -85,8 +85,8 @@ const toGridRows = (value: GridRowsProp, question: Question): GridRowsProp => {
 /**
  * Normalise grid numeric values before they enter React Hook Form.
  *
- * Blank values remain blank, finite non-negative values are rounded, and
- * invalid values are not persisted.
+ * Blank values remain blank and finite non-negative values are rounded.
+ * Invalid values remain unchanged so row validation can report them.
  */
 const normaliseGridRow = (
     row: GridRowModel,
@@ -110,11 +110,28 @@ const normaliseGridRow = (
                 column.decimal_max_places,
             );
         } else {
-            normalisedRow[column.label] = null;
+            normalisedRow[column.label] = rawValue;
         }
     });
 
     return normalisedRow;
+};
+
+/**
+ * Return the grid number validation message for a raw cell value.
+ *
+ * Blank values are valid, finite non-negative values are valid, and invalid
+ * or negative values return the shared error message used by grid validation.
+ */
+const getGridNumberError = (rawValue: unknown): string | undefined => {
+    if (rawValue === null || rawValue === undefined || rawValue === '') return undefined;
+
+    const numericValue = typeof rawValue === "number"
+        ? rawValue
+        : Number(rawValue);
+    if (!Number.isFinite(numericValue)) return ERROR_MSG.invalidNumber;
+    if (numericValue < 0) return ERROR_MSG.nonNegative;
+    return undefined;
 };
 
 /**
@@ -244,6 +261,8 @@ const NumberEditCell = ({
     api,
     decimalPlaces,
 }: NumberEditCellProps) => {
+    const validationError = getGridNumberError(value);
+
     const commitValue = (rawValue: unknown) => {
         if (rawValue === null || rawValue === undefined || rawValue === '') {
             api.setEditCellValue({ id, field, value: '' });
@@ -254,7 +273,10 @@ const NumberEditCell = ({
             ? rawValue
             : Number(rawValue);
 
-        if (!Number.isFinite(numericValue) || numericValue < 0) return;
+        if (getGridNumberError(rawValue)) {
+            api.setEditCellValue({ id, field, value: String(rawValue) });
+            return;
+        }
 
         api.setEditCellValue({
             id,
@@ -265,8 +287,10 @@ const NumberEditCell = ({
 
     return (
         <TextField
-            type="number"
+            type="text"
             value={value ?? ''}
+            error={validationError !== undefined}
+            helperText={validationError}
             onChange={(event) => {
                 const rawValue = event.target.value;
                 api.setEditCellValue({
@@ -281,6 +305,8 @@ const NumberEditCell = ({
             size="small"
             slotProps={{
                 htmlInput: {
+                    role: "spinbutton",
+                    inputMode: "decimal",
                     step: getNumberStep(value, decimalPlaces),
                     min: 0,
                 },
@@ -312,9 +338,21 @@ export const GridInput = ({
         defaultValue: [],
         rules: {
             validate: (): ValidateResult => {
-                return question.o.is_required && rows.length === 0
-                    ? "At least one record must be provided."
-                    : true;
+                if (question.o.is_required && rows.length === 0) {
+                    return "At least one record must be provided.";
+                }
+
+                for (const row of rows) {
+                    for (const column of question.o.config?.grid_columns ?? []) {
+                        if (column.type !== "number") continue;
+
+                        const rawValue = row[column.label];
+                        const validationError = getGridNumberError(rawValue);
+                        if (validationError) return validationError;
+                    }
+                }
+
+                return true;
             }
         },
     })
@@ -541,17 +579,28 @@ const getHeaders = ({
                 ? (params: GridRenderEditCellParams) => <NumberEditCell {...params} decimalPlaces={column.decimal_max_places} />
                 : undefined;
         const renderCell = column.type === "number"
-            ? (params: GridRenderCellParams) => (
-                params.value === null || params.value === undefined
-                    ? ""
-                    : String(params.value)
-            )
+            ? (params: GridRenderCellParams) => {
+                if (params.value === null || params.value === undefined) return "";
+
+                const validationError = getGridNumberError(params.value);
+                const text = String(params.value);
+                if (!validationError) return text;
+
+                return (
+                    <Tooltip title={validationError}>
+                        <span className="text-red-600">{text}</span>
+                    </Tooltip>
+                );
+            }
             : isColumnTextLike
                 ? renderLongTextCell
                 : undefined;
 
         return {
             field: column.label,
+            valueParser: column.type === "number"
+                ? (value: unknown) => value
+                : undefined,
             // Add info icon next to text if it has a description
             renderHeader: () => column.description ? (
                 <Tooltip title={column.description}>
