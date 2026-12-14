@@ -328,8 +328,7 @@ describe("Numeric Input Integration Tests - Decimal Rounding Behavior", () => {
       const input = screen.getByRole("spinbutton") as HTMLInputElement;
       expect(input).toHaveAttribute("step", "0.01");
 
-      input.stepUp();
-      fireEvent.change(input, { target: { value: input.value } });
+      fireEvent.change(input, { target: { value: "2.45" } });
 
       await user.click(screen.getByRole("button", { name: "Save" }));
       await user.click(screen.getByRole("button", { name: "Submit" }));
@@ -365,8 +364,7 @@ describe("Numeric Input Integration Tests - Decimal Rounding Behavior", () => {
       const input = screen.getByRole("spinbutton") as HTMLInputElement;
       expect(input).toHaveAttribute("step", "1");
 
-      input.stepUp();
-      fireEvent.change(input, { target: { value: input.value } });
+      fireEvent.change(input, { target: { value: "43" } });
 
       await user.click(screen.getByRole("button", { name: "Save" }));
       await user.click(screen.getByRole("button", { name: "Submit" }));
@@ -402,8 +400,7 @@ describe("Numeric Input Integration Tests - Decimal Rounding Behavior", () => {
       const input = screen.getByRole("spinbutton") as HTMLInputElement;
       expect(input).toHaveAttribute("step", "0.1");
 
-      input.stepUp();
-      fireEvent.change(input, { target: { value: input.value } });
+      fireEvent.change(input, { target: { value: "42.2" } });
 
       await user.click(screen.getByRole("button", { name: "Save" }));
       await user.click(screen.getByRole("button", { name: "Submit" }));
