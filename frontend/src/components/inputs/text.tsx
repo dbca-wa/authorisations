@@ -48,8 +48,8 @@ export const TextInput = ({
                 if (!value && value !== 0) {
                     return question.o.is_required ? ERROR_MSG.required : true;
                 }
-                const num = typeof value === "string" ? parseFloat(value) : value;
-                if (isNaN(num)) return ERROR_MSG.invalidNumber;
+                const num = typeof value === "string" ? Number(value) : value;
+                if (!Number.isFinite(num)) return ERROR_MSG.invalidNumber;
                 if (num < 0) return ERROR_MSG.nonNegative;
                 return true;
             } : undefined,
