@@ -635,6 +635,44 @@ describe("GridInput", () => {
   });
 
   describe("Grid numeric columns - Decimal rounding and form state storage", () => {
+    it("tabs from a numeric grid editor to the next grid control", async () => {
+      const user = userEvent.setup();
+      const question = makeQuestion({
+        type: "grid",
+        label: "Measurements",
+        config: {
+          grid_columns: [
+            { label: "First value", type: "number", decimal_max_places: 3 },
+            { label: "Second value", type: "number", decimal_max_places: 2 },
+          ],
+        },
+      });
+
+      renderWithForm({
+        ui: <GridInput question={question} />,
+        defaultValues: {
+          0: {
+            "0-0": [{ "First value": 1, "Second value": 2 }],
+          },
+        },
+      });
+
+      await user.click(screen.getByRole("button", { name: "Edit" }));
+      const inputs = screen.getAllByRole("spinbutton");
+      inputs[0].focus();
+
+      await user.keyboard("{Tab}");
+
+      await waitFor(() => {
+        expect(document.activeElement).toBe(inputs[1]);
+      });
+
+      await user.keyboard("{Tab}");
+      await waitFor(() => {
+        expect(document.activeElement).toBe(screen.getByRole("button", { name: "Save" }));
+      });
+    });
+
     it("preserves and validates 1asd entered in an active grid numeric cell", async () => {
       const user = userEvent.setup();
       const question = makeQuestion({

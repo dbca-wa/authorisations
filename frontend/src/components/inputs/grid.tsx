@@ -319,6 +319,19 @@ const NumberEditCell = ({
                     value: rawValue === '' ? '' : rawValue,
                 });
             }}
+            onKeyDown={(event) => {
+                if (event.key !== "Tab") return;
+
+                event.preventDefault();
+                event.stopPropagation();
+
+                const currentCell = event.currentTarget.closest('[role="gridcell"]');
+                const nextCell = event.shiftKey
+                    ? currentCell?.previousElementSibling
+                    : currentCell?.nextElementSibling;
+                const nextControl = nextCell?.querySelector<HTMLElement>('input, button');
+                nextControl?.focus();
+            }}
             onBlur={(event) => commitValue(event.target.value)}
             autoFocus
             fullWidth
