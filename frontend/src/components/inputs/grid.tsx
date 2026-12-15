@@ -135,6 +135,26 @@ const getGridNumberError = (rawValue: unknown): string | undefined => {
 };
 
 /**
+ * Render a grid number value without precision formatting.
+ *
+ * Invalid values remain visible and are marked with a tooltip describing the
+ * validation error, while valid values display exactly as stored.
+ */
+const renderGridNumberCell = ({ value }: GridRenderCellParams) => {
+    if (value === null || value === undefined) return "";
+
+    const validationError = getGridNumberError(value);
+    const text = String(value);
+    if (!validationError) return text;
+
+    return (
+        <Tooltip title={validationError}>
+            <span className="text-red-600">{text}</span>
+        </Tooltip>
+    );
+};
+
+/**
  * Provide a concise preview for long-text grid cells in read mode.
  */
 const getLongTextPreview = (value: unknown, maxLength = 50): string => {
@@ -314,6 +334,24 @@ const NumberEditCell = ({
         />
     );
 };
+
+/**
+ * Create the edit-cell renderer for a grid number column.
+ */
+const renderGridNumberEditCell = (
+    decimalPlaces: number | null | undefined,
+) => (params: GridRenderEditCellParams) => (
+    <NumberEditCell {...params} decimalPlaces={decimalPlaces} />
+);
+
+/**
+ * Create the edit-cell renderer for a grid long-text column.
+ */
+const renderGridLongTextEditCell = (
+    onApply: (id: GridRowId, field: string, value: string) => void,
+) => (params: GridRenderEditCellParams) => (
+    <LongTextDialogEditCell {...params} onApply={onApply} />
+);
 
 /**
  * Render a grid question input with row editing, validation, and form syncing.
@@ -572,33 +610,21 @@ const getHeaders = ({
         }
 
         const columnFlex = columnType === "boolean" ? 0.5 : 1;
-        const isColumnTextLike = column.type === "text" || column.type === "textarea" || column.type === "select";
-        const renderEditCell = column.type === "textarea"
-            ? (params: GridRenderEditCellParams) => <LongTextDialogEditCell {...params} onApply={onLongTextApply} />
-            : column.type === "number"
-                ? (params: GridRenderEditCellParams) => <NumberEditCell {...params} decimalPlaces={column.decimal_max_places} />
+        const isColumnTextLike = columnType === "string" || columnType === "singleSelect" || columnType === "longText";
+        const renderEditCell = columnType === "longText"
+            ? renderGridLongTextEditCell(onLongTextApply)
+            : columnType === "number"
+                ? renderGridNumberEditCell(column.decimal_max_places)
                 : undefined;
-        const renderCell = column.type === "number"
-            ? (params: GridRenderCellParams) => {
-                if (params.value === null || params.value === undefined) return "";
-
-                const validationError = getGridNumberError(params.value);
-                const text = String(params.value);
-                if (!validationError) return text;
-
-                return (
-                    <Tooltip title={validationError}>
-                        <span className="text-red-600">{text}</span>
-                    </Tooltip>
-                );
-            }
+        const renderCell = columnType === "number"
+            ? renderGridNumberCell
             : isColumnTextLike
                 ? renderLongTextCell
                 : undefined;
 
         return {
             field: column.label,
-            valueParser: column.type === "number"
+            valueParser: columnType === "number"
                 ? (value: unknown) => value
                 : undefined,
             // Add info icon next to text if it has a description
