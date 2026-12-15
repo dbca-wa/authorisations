@@ -45,7 +45,16 @@ While Bun offers performance improvements, it introduces critical compatibility 
 3. CI and Docker builds use `npm ci` for reproducible installs from the committed lock file
 4. Result: guaranteed identical versions everywhere, no version drift, predictable builds
 
-### 2. Code structure and style
+### 2. Git commits — mandatory rule for AI agents
+
+**AI agents MUST NOT make git commits unless explicitly instructed by the project owner.**
+
+- ❌ Do **NOT** commit code changes automatically
+- ❌ Do **NOT** commit refactorings, migrations, or test updates without explicit permission
+- ✅ **ONLY** commit when the user explicitly says "make a commit," "commit this," or similar direct instruction
+- The project owner controls all commit history; commits must be made by the user or under explicit direction
+
+### 3. Code structure and style
 
 #### Backend (Django/Python)
 - API viewsets: `backend/api/views.py`
@@ -80,7 +89,7 @@ While Bun offers performance improvements, it introduces critical compatibility 
 - Process and questionnaire identifiers must be explicit and unambiguous.
 - If changing serializer contracts, update frontend types and API manager calls in the same commit.
 
-### 3. Minimalist Implementation Principles
+### 4. Minimalist Implementation Principles
 
 **Core principle: Simple is better, less is more.** Push logic down to where it belongs, avoid layers of indirection, and let components be self-sufficient.
 
@@ -177,7 +186,7 @@ Minimalist implementation may mean:
 
 This is intentional. Overbuilding creates maintenance debt and obscures real logic under layers of indirection.
 
-### 4. Code quality — syntax, types, and linting
+### 5. Code quality — syntax, types, and linting
 
 **STOP before running tests.** Ensure code integrity first:
 

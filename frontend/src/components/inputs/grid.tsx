@@ -30,10 +30,10 @@ import { GridRowModes } from '@mui/x-data-grid/models';
 import { useController, type ValidateResult } from 'react-hook-form';
 import { v6 as uuidv6 } from 'uuid';
 import { useDialog } from '../../context/Hooks';
-import { NOT_PROVIDED } from '../../context/Constants';
+import { ERROR_MSG, NOT_PROVIDED } from '../../context/Constants';
 import { type PrimitiveType } from "../../context/types/Generic";
-import { Question } from "../../context/types/Questionnaire";
-import { assert } from '../../context/Utils';
+import { Question, type IGridQuestionColumn } from "../../context/types/Questionnaire";
+import { assert, roundToDecimalPlaces, getNumberStep } from '../../context/Utils';
 import { HintButton } from '../Common';
 
 // Declare custom props to pass to the footer component
@@ -48,7 +48,12 @@ declare module '@mui/x-data-grid' {
     }
 }
 
-// Helper to convert date strings to Date objects for DataGrid
+/**
+ * Convert persisted grid rows into DataGrid-ready rows.
+ *
+ * Adds internal row metadata and maps date-string cells to Date objects so the
+ * DataGrid date column type can edit and display them correctly.
+ */
 const toGridRows = (value: GridRowsProp, question: Question): GridRowsProp => {
     // Check if value is an array
     if (!Array.isArray(value)) {
@@ -61,7 +66,9 @@ const toGridRows = (value: GridRowsProp, question: Question): GridRowsProp => {
         question.o.config?.grid_columns?.forEach((column) => {
             if (column.type === "date") {
                 assert(
-                    typeof newRow[column.label] === "string" || newRow[column.label] === null,
+                    typeof newRow[column.label] === "string"
+                        || newRow[column.label] === null
+                        || newRow[column.label] === undefined,
                     `Expected "${column.label}" to be a string or null, but got ${typeof newRow[column.label]}`
                 );
 
@@ -74,6 +81,78 @@ const toGridRows = (value: GridRowsProp, question: Question): GridRowsProp => {
         return newRow;
     });
 }
+
+/**
+ * Normalise grid numeric values before they enter React Hook Form.
+ *
+ * Blank values remain blank and finite non-negative values are rounded.
+ * Invalid values remain unchanged so row validation can report them.
+ */
+const normaliseGridRow = (
+    row: GridRowModel,
+    columns: IGridQuestionColumn[],
+): GridRowModel => {
+    const normalisedRow = { ...row };
+
+    columns.forEach((column) => {
+        if (column.type !== "number") return;
+
+        const rawValue = normalisedRow[column.label];
+        if (rawValue === null || rawValue === undefined || rawValue === '') return;
+
+        const numericValue = typeof rawValue === "number"
+            ? rawValue
+            : Number(rawValue);
+
+        if (Number.isFinite(numericValue) && numericValue >= 0) {
+            normalisedRow[column.label] = roundToDecimalPlaces(
+                numericValue,
+                column.decimal_max_places,
+            );
+        } else {
+            normalisedRow[column.label] = rawValue;
+        }
+    });
+
+    return normalisedRow;
+};
+
+/**
+ * Return the grid number validation message for a raw cell value.
+ *
+ * Blank values are valid, finite non-negative values are valid, and invalid
+ * or negative values return the shared error message used by grid validation.
+ */
+const getGridNumberError = (rawValue: unknown): string | undefined => {
+    if (rawValue === null || rawValue === undefined || rawValue === '') return undefined;
+
+    const numericValue = typeof rawValue === "number"
+        ? rawValue
+        : Number(rawValue);
+    if (!Number.isFinite(numericValue)) return ERROR_MSG.invalidNumber;
+    if (numericValue < 0) return ERROR_MSG.nonNegative;
+    return undefined;
+};
+
+/**
+ * Render a grid number value without precision formatting.
+ *
+ * Invalid values remain visible and are marked with a tooltip describing the
+ * validation error, while valid values display exactly as stored.
+ */
+const renderGridNumberCell = ({ value }: GridRenderCellParams) => {
+    if (value === null || value === undefined) return "";
+
+    const validationError = getGridNumberError(value);
+    const text = String(value);
+    if (!validationError) return text;
+
+    return (
+        <Tooltip title={validationError}>
+            <span className="text-red-600">{text}</span>
+        </Tooltip>
+    );
+};
 
 /**
  * Provide a concise preview for long-text grid cells in read mode.
@@ -185,6 +264,114 @@ const LongTextDialogEditCell = ({ id, field, value, onApply }: LongTextDialogEdi
     );
 };
 
+type NumberEditCellProps = GridRenderEditCellParams & {
+    decimalPlaces: number | null | undefined;
+};
+
+/**
+ * Edit a grid number through MUI's native row edit lifecycle.
+ *
+ * The raw value remains editable; blur replaces it with the rounded JSON
+ * number, while processRowUpdate provides the final row-level fallback.
+ */
+const NumberEditCell = ({
+    id,
+    field,
+    value,
+    api,
+    decimalPlaces,
+}: NumberEditCellProps) => {
+    const validationError = getGridNumberError(value);
+
+    const commitValue = (rawValue: unknown) => {
+        if (rawValue === null || rawValue === undefined || rawValue === '') {
+            api.setEditCellValue({ id, field, value: '' });
+            return;
+        }
+
+        const numericValue = typeof rawValue === "number"
+            ? rawValue
+            : Number(rawValue);
+
+        if (getGridNumberError(rawValue)) {
+            api.setEditCellValue({ id, field, value: String(rawValue) });
+            return;
+        }
+
+        api.setEditCellValue({
+            id,
+            field,
+            value: roundToDecimalPlaces(numericValue, decimalPlaces),
+        });
+    };
+
+    return (
+        <TextField
+            type="text"
+            value={value ?? ''}
+            error={validationError !== undefined}
+            helperText={validationError}
+            onChange={(event) => {
+                const rawValue = event.target.value;
+                api.setEditCellValue({
+                    id,
+                    field,
+                    value: rawValue === '' ? '' : rawValue,
+                });
+            }}
+            onKeyDown={(event) => {
+                if (event.key !== "Tab") return;
+
+                event.preventDefault();
+                event.stopPropagation();
+
+                const currentCell = event.currentTarget.closest('[role="gridcell"]');
+                const nextCell = event.shiftKey
+                    ? currentCell?.previousElementSibling
+                    : currentCell?.nextElementSibling;
+                const nextControl = nextCell?.querySelector<HTMLElement>('input, button');
+                nextControl?.focus();
+            }}
+            onBlur={(event) => commitValue(event.target.value)}
+            autoFocus
+            fullWidth
+            size="small"
+            slotProps={{
+                htmlInput: {
+                    role: "spinbutton",
+                    inputMode: "decimal",
+                    step: getNumberStep(value, decimalPlaces),
+                    min: 0,
+                },
+            }}
+        />
+    );
+};
+
+/**
+ * Create the edit-cell renderer for a grid number column.
+ */
+const renderGridNumberEditCell = (
+    decimalPlaces: number | null | undefined,
+) => (params: GridRenderEditCellParams) => (
+    <NumberEditCell {...params} decimalPlaces={decimalPlaces} />
+);
+
+/**
+ * Create the edit-cell renderer for a grid long-text column.
+ */
+const renderGridLongTextEditCell = (
+    onApply: (id: GridRowId, field: string, value: string) => void,
+) => (params: GridRenderEditCellParams) => (
+    <LongTextDialogEditCell {...params} onApply={onApply} />
+);
+
+/**
+ * Render a grid question input with row editing, validation, and form syncing.
+ *
+ * Owns DataGrid row state and keeps React Hook Form values aligned with edited
+ * rows, including date serialisation and numeric canonicalisation.
+ */
 export const GridInput = ({
     question,
 }: {
@@ -202,9 +389,21 @@ export const GridInput = ({
         defaultValue: [],
         rules: {
             validate: (): ValidateResult => {
-                return question.o.is_required && rows.length === 0
-                    ? "At least one record must be provided."
-                    : true;
+                if (question.o.is_required && rows.length === 0) {
+                    return "At least one record must be provided.";
+                }
+
+                for (const row of rows) {
+                    for (const column of question.o.config?.grid_columns ?? []) {
+                        if (column.type !== "number") continue;
+
+                        const rawValue = row[column.label];
+                        const validationError = getGridNumberError(rawValue);
+                        if (validationError) return validationError;
+                    }
+                }
+
+                return true;
             }
         },
     })
@@ -253,9 +452,23 @@ export const GridInput = ({
 
     const processRowUpdate = (newRow: GridRowModel) => {
         const previousRow = rows.find((row) => row._id === newRow._id);
-        const updatedRow = { ...newRow, _isNew: false };
+        const updatedRow = normaliseGridRow(
+            { ...newRow, _isNew: false },
+            question.o.config?.grid_columns ?? [],
+        );
         const updatedRowRecord = updatedRow as Record<string, unknown>;
         const previousRowRecord = previousRow as Record<string, unknown> | undefined;
+
+        // Preserve the grid's existing blank-value contract for untouched numeric fields.
+        question.o.config?.grid_columns?.forEach((column) => {
+            if (
+                column.type === "number"
+                && updatedRowRecord[column.label] === null
+                && previousRowRecord?.[column.label] === ''
+            ) {
+                updatedRowRecord[column.label] = '';
+            }
+        });
 
         // Preserve textarea edits coming from the dialog when DataGrid commits the row model.
         longTextFields.forEach((fieldName) => {
@@ -363,6 +576,12 @@ export const GridInput = ({
 }
 
 
+/**
+ * Build DataGrid column definitions from questionnaire grid configuration.
+ *
+ * Maps domain column types to DataGrid column types and wires cell renderers
+ * and row action handlers for edit, save, cancel, and delete workflows.
+ */
 const getHeaders = ({
     question,
     rowModesModel,
@@ -404,13 +623,23 @@ const getHeaders = ({
         }
 
         const columnFlex = columnType === "boolean" ? 0.5 : 1;
-        const isColumnTextLike = column.type === "text" || column.type === "textarea" || column.type === "select";
-        const renderEditCell = column.type === "textarea"
-            ? (params: GridRenderEditCellParams) => <LongTextDialogEditCell {...params} onApply={onLongTextApply} />
-            : undefined;
+        const isColumnTextLike = columnType === "string" || columnType === "singleSelect" || columnType === "longText";
+        const renderEditCell = columnType === "longText"
+            ? renderGridLongTextEditCell(onLongTextApply)
+            : columnType === "number"
+                ? renderGridNumberEditCell(column.decimal_max_places)
+                : undefined;
+        const renderCell = columnType === "number"
+            ? renderGridNumberCell
+            : isColumnTextLike
+                ? renderLongTextCell
+                : undefined;
 
         return {
             field: column.label,
+            valueParser: columnType === "number"
+                ? (value: unknown) => value
+                : undefined,
             // Add info icon next to text if it has a description
             renderHeader: () => column.description ? (
                 <Tooltip title={column.description}>
@@ -426,7 +655,7 @@ const getHeaders = ({
             valueOptions: columnType === "singleSelect" && column.select_options
                 ? column.select_options
                 : undefined,
-            renderCell: isColumnTextLike ? renderLongTextCell : undefined,
+            renderCell,
             renderEditCell: renderEditCell,
             editable: true,
             sortable: false,
@@ -456,6 +685,12 @@ const getHeaders = ({
     return columns;
 }
 
+/**
+ * Create a new default row object for the configured grid columns.
+ *
+ * Uses type-aware defaults so newly added rows begin in a valid editable
+ * state while preserving the existing form contract.
+ */
 const getEmptyRow = (question: Question) => {
     const row: { [key: string]: PrimitiveType } = {};
     // Populate the row with values
@@ -478,6 +713,12 @@ const getEmptyRow = (question: Question) => {
     return row;
 }
 
+/**
+ * Return row action items for DataGrid action columns.
+ *
+ * Switches between edit-mode actions (save/cancel) and view-mode actions
+ * (edit/delete) based on the row mode.
+ */
 const getEditActions = ({
     id,
     isInEditMode,
@@ -533,6 +774,12 @@ const getEditActions = ({
 }
 
 
+/**
+ * Render the custom grid footer with an "Add Record" action.
+ *
+ * Appends a new row using configured defaults and immediately opens row edit
+ * mode, focusing the first editable field.
+ */
 const CustomFooterComponent = (props: GridSlotProps['footer']) => {
     const { setRows, setRowModesModel, emptyRow } = props;
     // First field to focus on

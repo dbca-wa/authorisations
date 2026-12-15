@@ -36,15 +36,18 @@ From FEATURE-DEVELOPMENT.md, identify which apply to this task:
 If the request is ambiguous:
 - What problem does this solve (user-facing outcome)?
 - Which layers are affected (frontend, backend, both)?
+- Where is the canonical value created, stored, and rendered?
 - Are there security implications (ownership, permissions)?
 - What test coverage is required?
 
 ### Step 4: Plan Mandatory Requirements Application
-List exactly which mandatory requirements apply. Example:
+List exactly which mandatory requirements apply and state the end-to-end invariant for the feature. Example:
 - ✅ Backend code structure (models, serializers, views)
 - ✅ Security checks (owner-only write, has_access for read)
 - ✅ Imports at module level
 - ✅ Test coverage (API + security)
+- ✅ Canonical domain value: `<input boundary> → <domain state> → <API/persistence> → <display>`
+- ✅ Display surfaces preserve the stored value without re-normalising it
 - ✅ JSDoc comments on all functions
 - ✅ CHANGELOG entry
 - ❌ Frontend changes (not applicable to this task)
@@ -56,9 +59,32 @@ Explicitly confirm before coding:
 - Import all dependencies at module level (zero exceptions without comment)
 - Run syntax/type checks before any tests
 - Write tests in correct locations with proper naming
+- Assert transformed values at the source state and persistence boundary, not only in rendered text
 - Add JSDoc/docstrings to all functions
 - Update CHANGELOG with impact-focused entry
 - Update relevant documentation"
+
+### Step 6: Establish the Audit Base Before Coding
+Record the task-declared base ref, current branch, merge base, and workspace state before modifying files. Use the default project base `uat` only when the task does not provide a different base; never substitute `origin/main` or another ref by preference.
+
+Required commands:
+```bash
+git branch --show-current
+git status --short
+git rev-parse --show-toplevel
+BASE_REF=${BASE_REF:-uat}
+BASE=$(git merge-base "$BASE_REF" HEAD)
+echo "$BASE_REF $BASE"
+git diff --cached --stat
+git diff --stat
+git ls-files --others --exclude-standard
+```
+
+Do not assume `HEAD`, the index, and the working tree contain the same implementation. Audits must distinguish:
+- committed branch changes against the merge base,
+- staged changes,
+- unstaged changes, and
+- untracked files.
 
 ---
 
@@ -224,6 +250,16 @@ if has_submitted_applications(user_apps):
 - ❌ UI cosmetic change: no tests required
 - ❌ Documentation-only change: no tests required
 
+Additional cross-layer rules:
+- Any change to input values, form state, serialisation, persistence, or display requires a written canonical-value invariant before implementation.
+- Transformations that affect persisted values must be tested at the source state and at the submission/storage boundary. A rendered-value assertion alone is insufficient.
+- Review and PDF tests verify preservation of the canonical value; they must not define a second precision or formatting policy.
+- Changes affecting `input → form state → API → storage` require at least one E2E scenario for every materially different input shape (for example, a root field and a grid cell).
+- Tests must exercise production code. Reimplementing `round`, `toFixed`, formatting, filtering, or validation logic inside a test is not coverage.
+- Tests must fail if the production component, model function, or API contract is broken. Type checks, constant assertions, or direct standard-library assertions are not substitutes for behaviour tests.
+- Duplicate tests are allowed only when they verify a distinct layer or failure mode. Remove stale bug narratives, conditional assertions that can silently skip, and tests that merely mirror another test with different wording.
+- Explicitly record which test command includes integration files. Do not treat a command called `test:unit` as complete coverage without checking its exclusions.
+
 **Test file naming convention** (backend):
 - `test_models.py` — Unit tests for models and model logic
 - `test_serialisers.py` — Serializer validation tests
@@ -281,6 +317,11 @@ Before marking work complete:
 - [ ] **Syntax/types pass**: `poetry run python -m py_compile` (backend) or `npm run lint` (frontend)
 - [ ] **Tests written**: Correct location, correct file naming, correct markers
 - [ ] **Tests passing**: `cd backend && poetry run pytest` (all tests, not just new ones)
+- [ ] **Canonical-value invariant verified**: The source, stored payload, and downstream displays contain the expected same canonical value
+- [ ] **Meaningful assertions**: Tests call production code and would fail if the production behaviour regressed
+- [ ] **Complete frontend tests**: Unit and integration categories both executed, plus E2E when required
+- [ ] **Workspace inventory accurate**: Staged, unstaged, committed, and untracked files were checked separately
+- [ ] **Diff hygiene**: `git diff --check <merge-base>` passes with no whitespace errors
 - [ ] **Imports at module level**: Zero indented imports (except documented circular imports)
 - [ ] **Security verified**: Ownership scoping applied, read vs write rules checked
 - [ ] **JSDoc/docstrings**: Every function documented
@@ -288,6 +329,48 @@ Before marking work complete:
 - [ ] **Project docs updated**: Architecture, conventions, API flows, or testing docs as needed
 - [ ] **No breaking changes**: Existing tests still pass
 - [ ] **API contracts aligned**: Frontend types match backend payloads (if applicable)
+
+### 2.9 Canonical Data Boundaries
+
+For precision-sensitive, identity-sensitive, or normalised values, define one owner for each transformation.
+
+Required end-to-end trace:
+1. User entry or external input boundary.
+2. Canonical form/domain state.
+3. API request and serializer/schema validation.
+4. Persistent storage.
+5. Review and document/PDF display.
+
+Rules:
+- Correct the value at the earliest authoritative boundary.
+- Store the canonical value rather than preserving raw input beside a formatted representation.
+- Downstream display code renders the stored value as-is, except for non-semantic presentation such as dates or booleans already defined by the product contract.
+- Defensive backend validation may reject invalid or unsafe values, but must not silently implement a competing precision policy.
+- When separate frontend and backend transformations are genuinely required, document why each boundary owns its transformation and test both boundaries.
+
+Minimum verification:
+```bash
+git diff <merge-base> -- frontend/src backend/
+TRANSFORMATION_TERMS='round|normalise|format|parse|seriali[sz]e'
+rg -n "$TRANSFORMATION_TERMS" frontend/src backend/
+```
+
+The auditor must map every match to its owner and mark it as:
+- canonical transformation,
+- validation/rejection,
+- non-semantic presentation, or
+- obsolete/duplicate logic.
+
+### 2.10 Evidence and Conclusion Rules
+
+Audit conclusions must be based on reproducible evidence:
+- A failure claim requires a command, non-zero exit code or failing assertion, and relevant file/line reference.
+- A passing claim requires the command and result summary from the current revision.
+- A hypothesis must be labelled as a hypothesis until verified.
+- Never attribute a defect to a layer (frontend, backend, PDF, database) without tracing the value across the relevant boundaries.
+- Never describe an expected failure as a test failure unless a test actually fails under the command being reported.
+- After a fix, rerun the exact command or assertion that established the defect.
+- Final reports must not preserve stale comments or summaries that contradict the final implementation.
 
 ---
 
@@ -297,32 +380,51 @@ Before marking work complete:
 
 **Why**: A single overloaded audit dilutes attention and misses details. Specialized agents catch what general audits miss.
 
+Audit roles are task-generic. Replace example paths and protected files with the actual branch scope. Never reuse a historical checklist for a different feature.
+
 ### 3.1 Agent Roles & Responsibilities
 
-#### Agent 1: Structural Compliance Auditor
-**Responsibility**: Verify file locations, package structure, deleted files, protected files.
+#### Agent 0: Workspace and Base Auditor
+**Responsibility**: Establish the exact branch range and all committed, staged, unstaged, and untracked implementation states.
 
 **Success criteria**:
-- ✅ All 9 deleted files confirmed deleted (find command returns empty)
-- ✅ All protected files unchanged (git diff returns empty for protected files)
-- ✅ All code in correct locations (models in models.py, serializers in serialisers.py, views in views.py, management commands in management/commands/, tests in tests/)
-- ✅ No files moved or reorganized outside scope
+- ✅ Branch name and merge base are recorded
+- ✅ All four workspace states are reported separately
+- ✅ The authoritative file list includes untracked and index-only files
+- ✅ Diff hygiene is checked against the merge base
 
 **Commands to run**:
 ```bash
-# Verify deleted files
-find backend/questionnaires -name "schema_migrations_loader.py" -o -name "schema_migration_utils.py"
-# Expected: (empty output = success)
+BASE_REF=${BASE_REF:-uat}
+BASE=$(git merge-base "$BASE_REF" HEAD)
+git branch --show-current
+git status --short
+git diff --cached --stat
+git diff --stat
+git ls-files --others --exclude-standard
+git diff "$BASE"...HEAD --stat
+git diff --check "$BASE"
+```
 
-# Verify protected files unchanged
-git diff HEAD -- backend/questionnaires/models.py backend/questionnaires/serialisers.py
-# Expected: (empty output = success)
+**Blocking rule**: Later agents must not begin until they receive this authoritative scope.
 
-# Verify file locations
-find backend -name "views.py" | grep questionnaires
-find backend -name "serialisers.py" | grep questionnaires
-find backend -name "models.py" | grep questionnaires
-# Expected: files in correct locations
+#### Agent 1: Structural Compliance Auditor
+**Responsibility**: Verify file locations, package structure, expected removals, protected files, and branch scope.
+
+**Success criteria**:
+- ✅ Every required creation, deletion, move, and protected file is checked
+- ✅ All code in correct locations (models in models.py, serializers in serialisers.py, views in views.py, management commands in management/commands/, tests in tests/)
+- ✅ No files moved or reorganized outside scope
+- ✅ No temporary reports, scratch files, generated artefacts, or obsolete handover files remain unless explicitly required
+
+**Commands to run**:
+```bash
+BASE_REF=${BASE_REF:-uat}
+BASE=$(git merge-base "$BASE_REF" HEAD)
+git diff "$BASE"...HEAD --name-status
+git diff "$BASE" --name-status
+git ls-files --others --exclude-standard
+git status --short
 ```
 
 **Output format**:
@@ -357,16 +459,15 @@ find backend -name "models.py" | grep questionnaires
 - ✅ Zero indented `import` statements in any modified Python file (except documented circular imports)
 - ✅ All imports at top of file (lines 1-30 typically)
 - ✅ Import groups organized: stdlib, third-party, local
+- ✅ Pre-existing baseline violations are separated from violations introduced by the branch
+
+Do not require unrelated baseline cleanup from a feature audit. Record pre-existing debt separately, but the branch fails this agent if it introduces or worsens a violation. If the user explicitly requests a whole-repository cleanup, the full baseline becomes blocking.
 
 **Commands to run**:
 ```bash
-# Find ALL indented imports (= violations)
-grep -rn "^[[:space:]]\+\(import\|from\)" backend/ --include="*.py"
+# Check all modified Python files from the authoritative file list.
+grep -rn "^[[:space:]]\+\(import\|from\)" <modified-python-files>
 # Expected: (empty output = success)
-
-# Read file to verify import organization
-read_file backend/schema_migration_framework/tests/test_registry.py lines 1-60
-# Expected: all imports in lines 1-20, no imports inside function definitions
 ```
 
 **Violation detection**:
@@ -398,19 +499,20 @@ None / OR
 
 ---
 
-#### Agent 3: Syntax & Type Auditor
-**Responsibility**: Verify no syntax errors, type checking passes, linting passes.
+#### Agent 3: Syntax, Type, and Patch-Quality Auditor
+**Responsibility**: Verify syntax, type checking, linting, build integrity, and clean diff formatting.
 
 **Success criteria**:
 - ✅ Python files compile without syntax errors (`py_compile` returns zero errors)
 - ✅ TypeScript/linting passes (`npm run lint` returns zero errors)
 - ✅ Build succeeds (frontend `npm run build` succeeds)
 - ✅ Type checking passes (mypy, TypeScript strict mode)
+- ✅ `git diff --check <merge-base>` passes
 
 **Commands to run**:
 ```bash
-# Backend: syntax check
-cd backend && poetry run python -m py_compile backend/schema_migration_framework/tests/test_registry.py
+# Backend: compile each modified Python file
+cd backend && poetry run python -m py_compile <modified-python-files>
 
 # Frontend: linting
 cd frontend && npm run lint
@@ -420,6 +522,10 @@ cd frontend && npm run build
 
 # Backend: type check (if mypy enabled)
 cd backend && poetry run python -m mypy --config-file=pyproject.toml backend/
+
+# Branch patch hygiene
+BASE_REF=${BASE_REF:-uat}
+git diff --check "$(git merge-base "$BASE_REF" HEAD)"
 ```
 
 **Output format**:
@@ -445,29 +551,33 @@ cd backend && poetry run python -m mypy --config-file=pyproject.toml backend/
 
 ---
 
-#### Agent 4: Test Coverage & Execution Auditor
-**Responsibility**: Verify tests exist in correct locations, use correct naming, run and pass.
+#### Agent 4: Test Meaningfulness and Coverage Auditor
+**Responsibility**: Verify each changed boundary is tested by meaningful production-code assertions.
 
 **Success criteria**:
 - ✅ Test files in correct locations (`app/tests/test_*.py` pattern)
 - ✅ Security tests use `@pytest.mark.security` marker
 - ✅ Test file naming follows convention (`test_models.py`, `test_api_endpoint_security.py`, etc.)
+- ✅ Persisted transformations are asserted at form state and at the API/storage boundary
+- ✅ Tests exercise production code rather than reimplementing rounding, formatting, validation, or branching
+- ✅ Every distinct cross-layer input shape has E2E coverage when required
+- ✅ Frontend unit and integration categories are both executed
+- ✅ Review/PDF claims are supported by production-facing tests, not stale comments or standard-library calculations
 - ✅ All new tests pass: `poetry run pytest` returns zero failures
 - ✅ Existing tests still pass (no regressions)
 
 **Commands to run**:
 ```bash
-# Find test files
-find backend -name "test_*.py" -type f | sort
+# Inspect frontend script exclusions before choosing commands.
+cd frontend && cat package.json
+cd frontend && npm run test:unit
+cd frontend && npm run test:integration
 
-# Run all backend tests
+# Run the complete backend suite, including E2E.
 cd backend && poetry run pytest -v
 
-# Run with coverage
-cd backend && poetry run pytest --cov
-
-# Run frontend tests
-cd frontend && npm run test:unit
+# Search for self-testing and stale failure narratives.
+rg -n "toFixed\\(|currently shows|What PDF shows|Bug #|FAIL:" frontend/src/test backend
 ```
 
 **Output format**:
@@ -671,6 +781,46 @@ grep -n "apiClient\|fetch\|axios" frontend/src/context/ApiManager.ts
 ### Result: PASS/FAIL
 ```
 
+#### Agent 8: Canonical Behaviour and Layer Ownership Auditor
+**Responsibility**: Trace the feature from its input boundary through persistence to every display surface.
+
+**Success criteria**:
+- ✅ The owner of every transformation is identified
+- ✅ Form/domain state stores the expected JSON type and canonical value
+- ✅ API and serializer validation do not silently implement a competing canonical policy
+- ✅ All downstream read, report, or display surfaces preserve the canonical value without re-normalising it
+- ✅ Historical comments, plans, and tests do not contradict the final invariant
+
+**Commands to run**:
+```bash
+BASE_REF=${BASE_REF:-uat}
+BASE=$(git merge-base "$BASE_REF" HEAD)
+git diff "$BASE"
+TRANSFORMATION_TERMS='round|normalise|format|parse|seriali[sz]e'
+rg -n "$TRANSFORMATION_TERMS" frontend/src backend/ --glob '!**/migrations/**'
+```
+
+Report the complete value trace with exact file/line evidence.
+
+#### Agent 9: Evidence, History, and Documentation Auditor
+**Responsibility**: Reconcile implementation history, documentation, changelog, and the factual accuracy of every audit conclusion.
+
+**Success criteria**:
+- ✅ Every PASS/FAIL result cites current command output
+- ✅ Stale bug comments and disproved explanations are corrected or removed
+- ✅ Documentation and changelog match final user-facing behaviour
+- ✅ Superseded implementation approaches are identified rather than treated as current requirements
+- ✅ Intentional untracked deliverables are identified and temporary reports or scratch files are absent
+
+**Commands to run**:
+```bash
+BASE_REF=${BASE_REF:-uat}
+BASE=$(git merge-base "$BASE_REF" HEAD)
+git log --oneline --decorate "$BASE"..HEAD
+git status --short
+git diff "$BASE" -- '*.md' CHANGELOG.md
+```
+
 ---
 
 ### 3.2 Audit Execution Workflow
@@ -679,6 +829,7 @@ grep -n "apiClient\|fetch\|axios" frontend/src/context/ApiManager.ts
 
 **Audit sequence** (in order, not parallel):
 
+0. **Agent 0 (Workspace/Base)** → Establish authoritative scope
 1. **Agent 1 (Structural)** → Must PASS before proceeding
    - If FAIL: Stop, fix file locations, re-run Agent 1
 2. **Agent 2 (Imports)** → Must PASS before proceeding
@@ -693,10 +844,12 @@ grep -n "apiClient\|fetch\|axios" frontend/src/context/ApiManager.ts
    - If FAIL: Stop, add docstrings/CHANGELOG, re-run Agent 6
 7. **Agent 7 (API Contract, if applicable)** → Must PASS before proceeding
    - If FAIL: Stop, align types, re-run Agent 7
+8. **Agent 8 (Canonical Behaviour)** → Must trace the complete invariant
+9. **Agent 9 (Evidence/History/Documentation)** → Must reconcile every conclusion
 
 **If all agents PASS**: Implementation ready for review.
 
-**If any agent FAILS**: Fix violation, re-run only that agent (not full audit).
+**If any agent FAILS**: Fix the violation, rerun that agent, and rerun every downstream agent whose evidence or scope could have changed.
 
 ---
 
@@ -748,9 +901,10 @@ If any agent finds violations:
 - Do NOT change other code
 - Do NOT add workarounds
 
-### Step 3: Re-Audit (Only that agent)
-- Run only the failed agent's audit again
-- Confirm it now PASSES
+### Step 3: Re-Audit
+- Rerun the failed agent.
+- Rerun all downstream agents whose evidence or scope could be affected by the fix.
+- Confirm every rerun passes.
 
 ### Step 4: Continue
 - If PASS: proceed to next agent
@@ -783,17 +937,21 @@ Use this template for every new session:
 - [ ] Security rules (ownership scoping, read vs write)
 - [ ] Syntax/types BEFORE tests (blocking rule)
 - [ ] Test coverage (correct location, naming, markers)
+- [ ] Canonical data boundary (source state, API/storage, and display surfaces)
+- [ ] Meaningful tests (production code exercised; no silent skips or self-testing)
+- [ ] Complete test inventory (unit, integration, backend, and E2E as applicable)
+- [ ] Workspace/base inventory and diff hygiene
 - [ ] JSDoc/docstrings for every function
 - [ ] CHANGELOG entry (impact-focused, one per feature)
 - [ ] Documentation updates (ARCHITECTURE, conventions, etc.)
 - [ ] Pre-submission checklist (all items required)
 
 **Audit protocol:**
-- After implementation, will run 7-agent post-implementation audit
+- After implementation, will run the 10-agent post-implementation audit
 - Each agent has one focused responsibility
-- Audit runs in sequence (Agent 1 → 2 → 3 → ... → 7)
+- Audit runs in sequence (Agent 0 → 1 → 2 → ... → 9)
 - Will STOP and FIX immediately if any agent reports FAIL
-- Will re-run only that agent (not full audit) after fix
+- Will rerun the failed agent and affected downstream agents after a fix
 
 **I understand**: This protocol exists because I failed before. I will execute it precisely.
 
@@ -807,10 +965,20 @@ This protocol was created because a previous implementation passed tests but vio
 - Vague audit instructions allowed interpreter ambiguity
 - No structured multi-agent approach to catch specialized violations
 
-The 7-agent audit structure prevents this by:
-- Each agent specialized in one concern (structure, imports, syntax, tests, security, docs, contracts)
+The decimal precision implementation is retained as historical evidence for these protocol rules, not as an active feature-specific checklist:
+- Correct rendered text can conceal an incorrect raw form-state or API value; audit the canonical stored value, not only the DOM.
+- Review and PDF code must not implement competing rounding policies for values that were normalised at input time.
+- A test named after a component is not component coverage when it only recomputes `toFixed`, `round`, or the expected formula.
+- A command named `test:unit` may exclude integration tests; inspect and run every relevant test category.
+- Cross-layer input changes need root and grid (or equivalent distinct input-shape) E2E coverage.
+- Failure attribution must be supported by a current command and value trace; hypotheses and stale bug comments must not become reported facts.
+- Staged, unstaged, untracked, and committed changes must be audited separately.
+- Historical commits can contain an approach later superseded on the same branch; audit the final branch invariant as well as the history.
+
+The audit structure prevents this by:
+- Each agent specialises in one concern (scope, structure, imports, syntax, tests, security, docs, contracts, canonical behaviour, evidence)
 - Explicit success criteria (not vague checklists)
 - Concrete commands to verify (not abstract checks)
 - Sequential blocking (must pass Agent 1 before Agent 2)
-- Mandatory STOP-and-FIX when violations found
+- Mandatory STOP-and-FIX when violations are found
 

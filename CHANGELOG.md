@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Entries should be concise, single-sentence summaries without excessive technical detail. Focus on the user-facing impact rather than implementation details.
 
+## [1.3.0] - Unreleased
+
+**Requires JSON Schema Migration**
+
+### Added
+
+- **Decimal precision feature:** Added `decimal_max_places` configuration to numeric form fields so entered values are rounded once at the input boundary and remain consistent across forms, grid rows, review pages, and PDFs.
+
 ## [1.2.4] - 2026-11-04
 
 ### Changed

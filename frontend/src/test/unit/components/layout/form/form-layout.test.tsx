@@ -81,7 +81,7 @@ describe("FormLayout", () => {
 
     const questionnaire = makeQuestionnaire({
       document: {
-        schema_version: "2025.07-1",
+        schema_version: 1,
         steps: [
           {
             title: "Applicant details",
@@ -108,7 +108,7 @@ describe("FormLayout", () => {
     const application = makeApplication({
       status: "DRAFT",
       document: {
-        schema_version: "2025.07-1",
+        schema_version: 1,
         active_step: 0,
         steps: [
           {

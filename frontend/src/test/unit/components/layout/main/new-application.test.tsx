@@ -651,7 +651,7 @@ describe("NewApplication", () => {
             process_slug: "s40",
             name: "New application",
             document: {
-              schema_version: "2025.07-1",
+              schema_version: 2,
               steps: [
                 {
                   title: "Step 1",

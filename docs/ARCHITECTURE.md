@@ -98,6 +98,7 @@ As of schema version 1, type-specific configuration fields are consolidated into
 - `grid_max_rows`: Maximum rows for grid questions (1-20)
 - `dependent_step`: Walkback offset used to define dependent questions
 - `file_max_attachments`: Maximum file attachments for file questions (1-20)
+- `decimal_max_places`: Maximum decimal places for number questions. The frontend input component is the canonical transformation boundary: root and grid numeric inputs round overflowing values on blur and store the result as a JSON `number`. Review pages, read-only grids, and PDF rendering display that stored value without further precision formatting. Values already within the boundary are not padded. The allowed range is a non-negative integer up to 10, validated by the serialiser. For example, with `decimal_max_places: 2`, entering `2.445` stores `2.45`; entering `42` stores and displays `42`, not `42.00`. `null` or `0` indicates integer precision.
 - `hint`: Optional contextual guidance text for the question (max 3000 characters, nullable, allows blank)
 
 **Migration from v0 to v1**: Migration `0001_consolidate_question_config` transforms all existing questionnaires from flat structure (properties at question level) to nested structure (properties within `config` object). See [SCHEMA-MIGRATION-HANDBOOK.md](SCHEMA-MIGRATION-HANDBOOK.md#migration-0001-consolidate-question-config) for details.

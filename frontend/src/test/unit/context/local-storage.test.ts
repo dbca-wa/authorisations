@@ -17,7 +17,7 @@ describe("LocalStorage", () => {
 
   it("stores and retrieves form state by application key", () => {
     const documentState = {
-      schema_version: "2025.07-1",
+      schema_version: 1,
       active_step: 0,
       steps: [{ is_valid: null, answers: {} }],
     };

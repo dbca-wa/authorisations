@@ -256,7 +256,7 @@ def test_editor_required_file_blocks_continue_until_upload(
         page.wait_for_load_state("networkidle", timeout=5000)
 
         page.get_by_role("button", name="Continue").click()
-        page.get_by_role("alert").filter(has_text="This field is required.").wait_for(timeout=5000)
+        page.get_by_role("alert").filter(has_text="This field is required").wait_for(timeout=5000)
 
         _upload_file(
             page,
