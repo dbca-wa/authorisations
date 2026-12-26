@@ -22,7 +22,7 @@
     "@mui/x-data-grid": "^9.17.0",
     "@mui/x-date-pickers": "^9.17.0",
     "@tailwindcss/vite": "^4.3.4",
-    "axios": "^1.21.0",
+    "axios": "^1.22.0",
     "canvas-confetti": "^1.9.4",
     "dayjs": "^1.11.23",
     "react": "^19.3.1",
