@@ -2,18 +2,18 @@
 
 This document provides a comprehensive, process-driven approach to upgrading both backend and frontend dependencies. It consolidates learnings from multiple upgrade sessions, breaking-change investigations, and test validations.
 
-**Last Updated:** 2026-12-29 (Completed: Sessions 1-5 with 95+ total package upgrades — 21 backend (Session 3) + 15 backend (Session 4) + 11 backend (Session 5) + 29 frontend (Session 3) + 14 frontend (Session 5) across reliability, security, and dependency maintenance workflows)
+**Last Updated:** 2026-12-29 (Completed: Sessions 1-6 with 145+ total package upgrades across reliability, security, and dependency maintenance workflows)
 
 **Status Summary:**
-- ✅ **Deployable Now:** 344 backend tests + 363/363 frontend tests all passing
-- ✅ **95+ packages upgraded:** 21 backend (Session 3) + 15 backend (Session 4) + 11 backend (Session 5) + 29 frontend (Session 3) + 14 frontend (Session 5)
-- ⏸️ **3 dependencies intentionally deferred:** Django 6.1 (backend), TypeScript 7.x (frontend), vitest v5 (frontend)
+- ✅ **Deployable Now:** 407 backend tests, 471 frontend tests, and 75 E2E tests all passing
+- ✅ **145+ packages upgraded:** Sessions 1-5 plus 24 backend and 26 frontend Session 6 updates
+- ⏸️ **4 dependencies intentionally deferred:** Django 6.1, Gunicorn 27, python-slugify 10, and TypeScript 7.x
 
 ---
 
 ## Quick Start
 
-**This guide provides step-by-step workflows for upgrading backend and frontend dependencies with comprehensive testing and validation.** Read [FEATURE-DEVELOPMENT.md](FEATURE-DEVELOPMENT.md) for mandatory conventions (npm only for frontend, no bun). Follow "Workflow: Backend Dependencies" or "Workflow: Frontend Dependencies" sequentially. **Use `npm update` for frontend direct and transitive upgrades within the declared ranges**; npm 11 resolves the complete dependency graph, and the deprecated `--depth` option has no effect. **Run the Post-Implementation Audit Protocol after every upgrade session** to verify all 344 backend + 363 frontend tests pass and the frontend lock update is complete and idempotent. Session logs must follow the mandatory format (package lists only, no test results or breaking-change commentary). AI agent prohibited from git write operations; user handles all commits.
+**This guide provides step-by-step workflows for upgrading backend and frontend dependencies with comprehensive testing and validation.** Read [FEATURE-DEVELOPMENT.md](FEATURE-DEVELOPMENT.md) for mandatory conventions (npm only for frontend, no bun). Follow "Workflow: Backend Dependencies" or "Workflow: Frontend Dependencies" sequentially. **Use `npm update` for frontend direct and transitive upgrades within the declared ranges**; npm 11 resolves the complete dependency graph, and the deprecated `--depth` option has no effect. **Run the Post-Implementation Audit Protocol after every upgrade session** to verify all 407 backend + 471 frontend tests pass and the frontend lock update is complete and idempotent. Session logs must follow the mandatory format (package lists only, no test results or breaking-change commentary). AI agent prohibited from git write operations; user handles all commits.
 
 ---
 
@@ -80,8 +80,8 @@ cd frontend && npm run lint && npm run build
 **Responsibility**: Verify all tests pass. Zero tolerance for failures.
 
 **Success Criteria:**
-- ✅ All backend tests pass: `poetry run pytest` returns 344 tests passing
-- ✅ **All frontend tests pass: 363/363 tests passing** (no exceptions, no timeouts, no flaky tests)
+- ✅ All backend tests pass: `poetry run pytest` returns 407 tests passing
+- ✅ **All frontend tests pass: 471/471 tests passing across unit and integration suites** (no exceptions, no timeouts, no flaky tests)
 
 **Commands**:
 ```bash
@@ -89,19 +89,19 @@ cd frontend && npm run lint && npm run build
 cd backend && poetry run pytest -q
 
 # Frontend tests - ALL must pass
-cd frontend && npm run test:unit
+cd frontend && npm run test:unit && npm run test:integration
 ```
 
-**Expected Result**: 
-- Backend: 344 passing ✅
-- Frontend: 363/363 passing ✅
+**Expected Result**:
+- Backend: 407 passing ✅
+- Frontend: 435 unit + 36 integration tests passing ✅
 
-**FAIL if**: 
+**FAIL if**:
 - Any test fails for any reason
 - Any test times out
 - Test count is less than expected
-- Backend count drops below 344
-- Frontend count is less than 363
+- Backend count drops below 407
+- Frontend count is less than 471
 
 **If ANY test fails**: STOP. Investigate root cause. This indicates either:
 1. Upgrade introduced a regression (fix codebase)
@@ -202,7 +202,7 @@ head -3 ../frontend/package-lock.json
 1. **Agent 1 (Build & Syntax)** → Must PASS before proceeding
    - If FAIL: Fix syntax errors, re-run Agent 1
 2. **Agent 2 (Tests)** → Must PASS before proceeding
-   - ALL 363 frontend + 344 backend tests must pass with zero exceptions
+   - ALL 471 frontend + 407 backend tests must pass with zero exceptions
    - If FAIL: Investigate and fix, do not proceed
 3. **Agent 3 (Documentation)** → Must PASS before proceeding
    - If FAIL: Update docs, re-run Agent 3
@@ -422,6 +422,8 @@ npm install
 
 This updates `package-lock.json` automatically (equivalent to `poetry lock` for backend).
 
+> **⚠️ User action required: restart development servers.** Replacing frontend dependencies invalidates Vite's in-memory dependency optimisation cache and can leave an existing development server serving stale hashes, including `504 Outdated Optimize Dep` failures. The agent must ask the user to restart the frontend and backend development servers before running E2E tests. Agents must not start, restart, or stop the user's development servers; wait for the user to confirm the restart.
+
 ### Phase 6: Verify Code Integrity
 
 **Linting and type checking (before running tests):**
@@ -492,6 +494,8 @@ npm ls --all >/dev/null
 npm run lint && npm run build && npm run test:unit
 ```
 
+> **⚠️ Stop before E2E tests:** `npm update` and `npm ci` can invalidate a running Vite server's dependency cache even when the source has not changed. Ask the user to restart the frontend and backend development servers. Do not launch, restart, or stop those servers on the user's behalf; continue only after the user confirms the restart.
+
 All tests and checks must pass. If the second `npm update` changes package-lock.json, retain the new resolution, inspect the affected packages, and repeat the validation. `npm outdated` without `--all` does not prove that nested dependencies are exhausted; the idempotent lock update plus `npm ci` and `npm ls --all` do.
 
 If transitive upgrades introduce regressions:
@@ -510,7 +514,9 @@ npm ls --all
 
 ### Phase 9: Run E2E Tests
 
-After frontend upgrades, always validate end-to-end:
+E2E tests in local development expect the user-managed development servers to be running. After any frontend dependency change, confirm that the user has restarted both servers so Django and Vite are using the upgraded dependency set. Agents must not run their own development servers to satisfy this requirement.
+
+After the user confirms the restart, validate end-to-end:
 
 ```bash
 cd backend && poetry run pytest e2e/tests -v -n auto --dist loadscope
@@ -521,7 +527,7 @@ cd backend && poetry run pytest e2e/tests -v -n auto --dist loadscope
 cd backend && poetry run pytest e2e/tests -v -n auto --dist loadscope --tracing=retain-on-failure --screenshot=only-on-failure
 ```
 
-**Note:** E2E tests run in parallel (`-n auto`) for faster execution (recent baseline: 63 tests in under 2 minutes, environment dependent).
+**Note:** E2E tests run in parallel (`-n auto`) for faster execution (recent baseline: 75 tests in under 2 minutes, environment dependent).
 
 ### Phase 10: Update Documentation
 
@@ -533,6 +539,8 @@ Same as backend: update [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) fron
 
 **Lock File Sync:** Always run `poetry lock` (backend) or `npm install` (frontend) after updating constraint files. CI will fail with "lock file out of sync" if skipped.
 
+**Development Server Cache:** After frontend dependency installation, `npm update`, or `npm ci`, ask the user to restart the user-managed frontend and backend development servers before E2E validation. Vite can retain stale dependency hashes and return `504 Outdated Optimize Dep`. Agents must not start or restart development servers themselves; wait for user confirmation.
+
 **Transitive Updates:** Plain `npm update` resolves direct and nested transitive dependencies within their declared ranges. The `--depth` option is deprecated and has no effect in npm 11. Verify completion with an idempotent second update, a clean `npm ci`, and `npm ls --all`. Use `npm outdated` only to review direct dependency upgrades and intentional major-version deferrals.
 
 **Verify Actual Usage:** When breaking changes are documented, search the Authorisations System codebase to confirm the affected API is actually used. Many breaking changes don't apply to this application's usage patterns.
@@ -541,46 +549,38 @@ Same as backend: update [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) fron
 
 ## Intentionally Deferred Dependencies
 
-**3 major dependencies** are intentionally deferred. These require either dedicated sessions or ecosystem readiness:
+**4 major dependencies** are intentionally deferred. These require either dedicated sessions, constraint changes, or ecosystem readiness:
 
 ### Backend
 
-**Django 6.1** (from 5.2.17)
+**Django 6.1** (from 5.2.20)
 - **Status:** ⏸️ Intentionally deferred (major version)
 - **Reason:** Significant API deprecations, model field changes, migration system updates require dedicated refactoring session
 - **When to Upgrade:** Plan for next major development cycle with full team review
 - **Estimated Effort:** 4-8 hours (code changes + testing + validation)
 - **Decision:** Keep on 5.2.x until ready to commit full session to Django 6.x migration
 
+**Gunicorn 27** (from 26.2.0)
+- **Status:** ⏸️ Intentionally deferred (major version)
+- **Reason:** Requires dedicated validation of the deployment proxy and malformed HTTP request behaviour against Gunicorn 27's stricter framing rules
+- **When to Upgrade:** In a dedicated runtime and proxy compatibility session
+- **Decision:** Keep on 26.x for Session 6
+
+**python-slugify 10** (from 9.2.1)
+- **Status:** ⏸️ Constrained by pytest-playwright
+- **Reason:** pytest-playwright currently requires python-slugify below 10; the major removes the legacy output pipeline and can change generated slug values
+- **When to Upgrade:** After pytest-playwright permits 10 and slug-generation compatibility is validated
+- **Decision:** Keep on 9.2.x for Session 6
+
 ### Frontend
 
 **TypeScript 7.x** (from 6.0.3)
-- **Status:** ⏸️ Intentionally deferred (major version)
-- **Reason:** Waiting for ecosystem stabilisation — typescript-eslint 8.70.1 requires stable programmatic API only available in TypeScript 7.1+ (v7.0.x unstable)
-- **Blocker:** Cannot upgrade until:
-  1. TypeScript 7.1+ released with stable programmatic API
-  2. typescript-eslint publishes full TypeScript 7 support
-  3. Vite and build ecosystem confirms compatibility
-- **When to Upgrade:** When all prerequisites met + time available for comprehensive testing
-- **Estimated Effort:** 2-4 hours (full build testing + possible configuration updates)
-- **Decision:** Monitor TypeScript 7.1+ release; create dedicated session when ready
-
-**vitest v5.x** (from 4.1.12)
-- **Status:** ⏸️ Intentionally deferred (ecosystem compatibility issue)
-- **Reason:** vitest 5.x has type declaration conflict with @testing-library/jest-dom 7.0.1 — both declare `interface Assertion` with incompatible type parameters (vitest 5: `<Return, Received>`, jest-dom 7: `<T = any>`). This is a known ecosystem incompatibility from two newly released packages.
-- **Technical Details:** TypeScript error TS2428 "All declarations of 'Assertion' must have identical type parameters" prevents `npm run lint` and `npm run build` from succeeding (test execution unaffected, type checking affected)
-- **Investigation Completed:** 
-  - ✅ Confirmed vitest 5.x supports Node 22+ ✅ No code changes needed for tests
-  - ✅ Confirmed @testing-library/jest-dom 7.0.1 is compatible with vitest 4.1.12 ✅ No type conflict with v4
-  - ✅ Confirmed msw 3.0.0 works perfectly with vitest 4.1.12
-  - ✅ Applied security patch: vitest 4.1.10 → 4.1.11 (GHSA-82fw-gwwq-j7x9 Path Traversal / Arbitrary File Read)
-  - ✅ Current: vitest 4.1.12, @testing-library/jest-dom 7.0.1, all 363 tests passing
-- **When to Upgrade:** After ecosystem publishes:
-  - Option A: vitest 5.0.3+ with fixed Assertion interface matching jest-dom 7.x declarations, OR
-  - Option B: jest-dom 7.0.2+ with Assertion interface matching vitest 5.0.x declarations, OR
-  - Option C: TypeScript issue resolved (both projects align type signatures)
-- **Estimated Effort:** 30 minutes once ecosystem stabilises (just update package.json + npm install + revalidate tests)
-- **Current State:** vitest 4.1.12, @testing-library/jest-dom 7.0.1, all 363 tests passing, full build successful
+- **Status:** ⏸️ Intentionally deferred (major version and toolchain migration)
+- **Reason:** typescript-eslint 8.79 still requires TypeScript 6 below 6.1 for its standard backend; its supported TypeScript 7 path requires side-by-side TypeScript 6 and native-backend configuration
+- **Blocker:** Dedicated ESLint/parser configuration migration and full ecosystem validation are required
+- **When to Upgrade:** In a dedicated TypeScript 7 toolchain session
+- **Estimated Effort:** 2-4 hours (configuration, linting, full build, and test validation)
+- **Decision:** Keep TypeScript 6 for Session 6
 
 ---
 
@@ -629,3 +629,14 @@ Same as backend: update [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) fron
 **Frontend - 14 Direct Package Updates**
 - @mui/x-data-grid 9.17.0, @mui/x-date-pickers 9.17.0, axios 1.21.0, eslint 10.14.0, @vitejs/plugin-react 6.2.1, globals 17.14.0, react-hook-form 7.91.0, react-router 8.5.1, @tailwindcss/vite 4.3.4, tailwindcss 4.3.4, vite 8.3.5, typescript-eslint 8.72.1, @types/node 26.6.6, @iconify-json/vscode-icons 1.2.95
 - Deferred: typescript 7.0.2, vitest 5.1.0
+
+### Session 6 (2026-12-29): Coordinated Backend & Frontend Refresh
+
+**Backend - 24 Package Updates**
+- Direct: Django 5.2.20, psycopg 3.3.11, django-admin-tools 0.9.4, django-admin-sortable2 2.4, idna 3.22, ipython 9.19.1, playwright 1.66.1, pytest-xdist 3.9.0
+- Transitive: asgiref 3.14.0, certifi 2026.11.20, charset-normalizer 3.5.3, coverage 7.18.1, cryptography 51.0.1, jedi 0.20.2, packaging 26.4, parso 0.8.8, psycopg-binary 3.3.11, psycopg-pool 3.3.4, Pygments 2.21.1, python-slugify 9.2.1, rpds-py 2026.12.2, urllib3 2.8.1, wcwidth 0.9.6, pyee removed, ipython-pygments-lexers 1.2.0
+- Group C (blocked): Django 6.1.4, Gunicorn 27.0.1, python-slugify 10.0.1
+
+**Frontend - 26 Direct Package Updates**
+- @iconify-json/vscode-icons 1.2.111, @mui/icons-material 9.6.0, @mui/material 9.6.0, @mui/x-data-grid 9.20.0, @mui/x-date-pickers 9.20.0, @tailwindcss/vite 4.3.5, @testing-library/jest-dom 8.0.0, @testing-library/user-event 14.6.15, @types/node 26.6.12, @types/react 19.3.4, @vitejs/plugin-react 6.4.0, @vitest/coverage-istanbul 5.1.2, axios 1.23.0, eslint 10.17.0, eslint-plugin-react-refresh 0.5.8, globals 17.15.1, jsdom 31.3.0, msw 3.0.13, react-dropzone 20.2.3, react-hook-form 7.94.0, react-router 8.5.5, tailwindcss 4.3.5, typescript-eslint 8.79.0, underscore 1.13.9, vite 8.4.6, vitest 5.1.2
+- Deferred: TypeScript 7.1.2

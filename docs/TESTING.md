@@ -122,7 +122,7 @@ Current implementation includes:
 - authenticated Playwright request-context helpers with CSRF propagation,
 - role-based fixture users and process/questionnaire/application seed data,
 - request-driven E2E matrix covering routing, ownership, reviewer scope, review transitions, and draft lifecycle,
-- resilient CI behaviour independent of PostgreSQL and frontend manifest coupling.
+- deterministic CI behaviour independent of PostgreSQL and any running Vite server.
 
 Implemented E2E files:
 - backend/e2e/tests/test_routing_smoke.py
@@ -184,12 +184,17 @@ Commands:
 ```bash
 # Terminal 1: Start Vite dev server
 cd frontend
+npm install
 npm run dev
 
-# Terminal 2: Run E2E tests
+# Terminal 2: Run E2E tests with the default test setting
 cd backend
 poetry run pytest e2e/tests -v --browser chromium
 ```
+
+Restart `npm run dev` after `npm install`, `npm update`, or `npm ci`. Vite keeps an optimised dependency cache in memory and can retain stale dependency hashes while `node_modules` is being replaced. A stale process may serve the entry module but return `504 Outdated Optimize Dep` for its dependencies, leaving the SPA shell blank.
+
+`DJANGO_VITE_TEST_DEV_MODE` and `DJANGO_VITE_TEST_MANIFEST_PATH` must be set before Django starts. django-vite creates and caches its asset loader during application initialisation, so a pytest fixture that changes `settings.DJANGO_VITE` after startup cannot switch between dev and static modes for the current process.
 
 #### Option B: Static/Built Assets Mode (Used in CI)
 
@@ -228,7 +233,8 @@ The CI pipeline explicitly uses static/built assets because:
 | Aspect | Dev Mode | Static Mode |
 |--------|----------|-------------|
 | **Best for** | Local development (preferred) | CI, final validation, production builds |
-| **Setup** | `npm run dev` in separate terminal | `npm run build` + `collectstatic` |
+| **Test default** | `DJANGO_VITE_TEST_DEV_MODE=true` | Explicit `false` before Django starts |
+| **Setup** | Fresh `npm run dev` in separate terminal | `npm run build` + `collectstatic` |
 | **Speed** | Fast iteration (HMR enabled) | Initial build slower; tests then run normally |
 | **Frontend changes** | Hot reload works; immediate feedback | Must rebuild to see changes |
 | **CI use** | Not typically used (dev server overhead) | Standard (no external dependencies) |
@@ -337,7 +343,9 @@ Lessons from this:
 
 ### Backend/Test Environment
 
-- Tests rendering Vite-backed templates require test-safe DJANGO_VITE config.
+- Tests rendering Vite-backed templates require test-safe `DJANGO_VITE` configuration before Django starts.
+- The default test configuration uses Vite dev mode for local development; restart Vite after dependency installation or replacement.
+- CI and static validation must explicitly set `DJANGO_VITE_TEST_DEV_MODE=false` and a manifest path before starting pytest.
 - Import-time settings still require baseline env vars in CI.
 - SQLite in-memory and live-server/threaded tests have caveats; explicit waits are important.
 
