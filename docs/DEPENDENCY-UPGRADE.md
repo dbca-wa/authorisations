@@ -2,7 +2,7 @@
 
 This document provides a comprehensive, process-driven approach to upgrading both backend and frontend dependencies. It consolidates learnings from multiple upgrade sessions, breaking-change investigations, and test validations.
 
-**Last Updated:** 2026-11-03 (Completed: Sessions 1-5 with 95+ total package upgrades — 21 backend (Session 3) + 15 backend (Session 4) + 11 backend (Session 5) + 29 frontend (Session 3) + 14 frontend (Session 5) across reliability, security, and dependency maintenance workflows)
+**Last Updated:** 2026-12-29 (Completed: Sessions 1-5 with 95+ total package upgrades — 21 backend (Session 3) + 15 backend (Session 4) + 11 backend (Session 5) + 29 frontend (Session 3) + 14 frontend (Session 5) across reliability, security, and dependency maintenance workflows)
 
 **Status Summary:**
 - ✅ **Deployable Now:** 344 backend tests + 363/363 frontend tests all passing
@@ -13,7 +13,7 @@ This document provides a comprehensive, process-driven approach to upgrading bot
 
 ## Quick Start
 
-**This guide provides step-by-step workflows for upgrading backend and frontend dependencies with comprehensive testing and validation.** Read [FEATURE-DEVELOPMENT.md](FEATURE-DEVELOPMENT.md) for mandatory conventions (npm only for frontend, no bun). Follow "Workflow: Backend Dependencies" or "Workflow: Frontend Dependencies" sequentially. **Use `npm update --depth=10` for frontend transitive upgrades** (not just `npm update`). **Run the Post-Implementation Audit Protocol after every upgrade session** to verify all 344 backend + 363 frontend tests pass and no packages remain outdated. Session logs must follow the mandatory format (package lists only, no test results or breaking-change commentary). AI agent prohibited from git write operations; user handles all commits.
+**This guide provides step-by-step workflows for upgrading backend and frontend dependencies with comprehensive testing and validation.** Read [FEATURE-DEVELOPMENT.md](FEATURE-DEVELOPMENT.md) for mandatory conventions (npm only for frontend, no bun). Follow "Workflow: Backend Dependencies" or "Workflow: Frontend Dependencies" sequentially. **Use `npm update` for frontend direct and transitive upgrades within the declared ranges**; npm 11 resolves the complete dependency graph, and the deprecated `--depth` option has no effect. **Run the Post-Implementation Audit Protocol after every upgrade session** to verify all 344 backend + 363 frontend tests pass and the frontend lock update is complete and idempotent. Session logs must follow the mandatory format (package lists only, no test results or breaking-change commentary). AI agent prohibited from git write operations; user handles all commits.
 
 ---
 
@@ -147,43 +147,51 @@ git log --oneline CHANGELOG.md | head -5
 
 ### Agent 4: Dependency Lock Auditor
 
-**Responsibility**: Verify lock files properly synced with upgraded versions and NO packages remain outdated.
+**Responsibility**: Verify lock files are synchronised with upgraded versions and the npm resolution is complete within declared ranges.
 
 **Success Criteria:**
 - ✅ backend/poetry.lock contains updated direct dependency versions
-- ✅ frontend/package-lock.json contains updated direct dependency versions
-- ✅ `npm outdated` shows ONLY intentionally deferred packages (TypeScript 7.x, vitest 5.x, etc.) — **CRITICAL** 
-  - Must NOT show any other packages as outdated
-  - If other packages appear, transitive update incomplete
-- ✅ Lock files auto-generated (not manually edited)
-- ✅ Lock files in sync with constraint files (pyproject.toml, package.json)
+- ✅ frontend/package-lock.json contains updated direct and transitive dependency resolutions
+- ✅ A second `npm update` makes no further lockfile changes
+- ✅ `npm outdated` shows no unexpected direct dependency updates; only intentionally deferred major versions may remain
+- ✅ `npm ci` and `npm ls` confirm the lockfile and installed dependency tree are valid
+- ✅ Lock files are auto-generated (not manually edited)
+- ✅ Lock files are in sync with constraint files (pyproject.toml, package.json)
 
 **Commands**:
 ```bash
-# CRITICAL: Verify all transitive deps updated (except intentionally deferred)
-cd frontend && npm outdated
-# Expected: ONLY shows TypeScript 7.x, vitest 5.x, other deferred packages (no other packages listed)
+# npm update resolves the complete direct and transitive graph within declared ranges.
+cd frontend
+lock_hash=$(sha256sum package-lock.json | cut -d' ' -f1)
+npm update
+updated_lock_hash=$(sha256sum package-lock.json | cut -d' ' -f1)
+test "$lock_hash" = "$updated_lock_hash"
+# Exit 1 is expected when intentionally deferred direct major versions remain.
+npm outdated
+npm ci --no-audit --no-fund
+npm ls --all >/dev/null
 
-# Check backend lock file for specific package
-cd backend && grep -A2 "^name = \"psycopg\"" poetry.lock | head -3
+# Check backend lock file for a specific package
+cd ../backend && grep -A2 "^name = \"psycopg\"" poetry.lock | head -3
 
-# Check frontend lock file versions
-cd frontend && npm ls axios eslint | head -5
-
-# Verify lock files auto-generated
-head -3 backend/poetry.lock
-head -3 frontend/package-lock.json
+# Verify lock files are auto-generated
+head -3 poetry.lock
+head -3 ../frontend/package-lock.json
 ```
 
-**Expected Result**: 
+**Expected Result**:
 - Versions in lock files match pyproject.toml/package.json constraints
+- The second `npm update` leaves package-lock.json unchanged
 - Files show auto-generation headers (no manual edits)
-- `npm outdated` shows ONLY deferred packages (TypeScript, vitest) — indicates all non-deferred transitive deps at latest
+- `npm outdated` reports only intentionally deferred direct major versions
+- `npm ci` and `npm ls --all` exit successfully
 
 **FAIL if**:
-- Versions don't match or lock files appear manually edited
-- `npm outdated` shows packages NOT in "Intentionally Deferred Dependencies" section (e.g., "follow-redirects 1.16.1 → 1.16.2") — means transitive update incomplete
-  - Recovery: Run `npm update --depth=10` again, then verify with `npm outdated`, then re-run this agent
+- Versions don't match, lock files appear manually edited, or `npm ci`/`npm ls --all` reports an invalid tree
+- The verification `npm update` changes package-lock.json; inspect and retain the second change, rerun validation, and repeat until the lock is stable
+- `npm outdated` reports an unexpected direct update
+
+**Important:** `npm outdated` without `--all` audits direct dependencies. `npm outdated --all` can report latest major versions blocked by transitive ranges after a valid update, so it is not a zero-output completion test. A stable second `npm update` and successful clean install are the transitive completion checks.
 
 ---
 
@@ -447,35 +455,44 @@ cd frontend && npm run test:coverage
 
 ### Phase 8: Upgrade Transitive Dependencies
 
-After direct dependencies are upgraded and tested, upgrade transitive dependencies to latest patch versions:
+After direct dependencies are upgraded and tested, update the complete dependency graph within the ranges declared in package.json and parent package manifests:
 
 ```bash
 cd frontend
-
-# IMPORTANT: npm update alone does NOT update nested transitive dependencies
-# (e.g., axios → follow-redirects → [outdated version])
-# Use --depth=10 to recursively update all transitive chain dependencies
-npm update --depth=10
+npm update
 ```
 
 This command:
-- Upgrades all transitive dependencies (direct + all nested chains) to latest patch/minor versions
-- Respects all version ranges (^, ~) in `package.json`
-- Regenerates `package-lock.json` automatically with all transitive updates
-- Does NOT modify `package.json`
-- **Critical:** --depth=10 ensures nested transitive packages (e.g., follow-redirects via axios) are caught
+- Updates direct and nested transitive dependencies to versions compatible with their declared ranges
+- Re-resolves the complete lockfile graph; no depth argument is required
+- Regenerates package-lock.json automatically
+- Does not modify package.json constraints
 
-**Verify no packages remain outdated:**
+Do not use `--depth`: npm 11 reports that this deprecated option has no effect. Plain `npm update` updates nested dependencies such as axios → follow-redirects when the parent range permits them.
+
+**Verify the lock update is complete:**
 ```bash
 cd frontend
 
-# Run full verification suite
-npm update --depth=10
-npm outdated          # Should show ONLY deferred packages (TypeScript 7.x, vitest 5.x) — not empty, not unintended outdated packages
+# A second update must not change the lockfile.
+lock_hash=$(sha256sum package-lock.json | cut -d' ' -f1)
+npm update
+updated_lock_hash=$(sha256sum package-lock.json | cut -d' ' -f1)
+test "$lock_hash" = "$updated_lock_hash"
+
+# This reports direct dependencies; intentionally deferred major versions may remain.
+# Exit 1 is expected when those deferred direct major versions are available.
+npm outdated
+
+# Validate a clean install and the resolved tree.
+npm ci --no-audit --no-fund
+npm ls --all >/dev/null
+
+# Run the full verification suite.
 npm run lint && npm run build && npm run test:unit
 ```
 
-All tests and linting must pass. **If `npm outdated` shows packages NOT in the "Intentionally Deferred Dependencies" list, the transitive update is incomplete — re-run `npm update --depth=10`.**
+All tests and checks must pass. If the second `npm update` changes package-lock.json, retain the new resolution, inspect the affected packages, and repeat the validation. `npm outdated` without `--all` does not prove that nested dependencies are exhausted; the idempotent lock update plus `npm ci` and `npm ls --all` do.
 
 If transitive upgrades introduce regressions:
 
@@ -483,9 +500,9 @@ If transitive upgrades introduce regressions:
 # Revert and identify the problematic package
 git checkout package-lock.json
 
-# Check for vulnerabilities or outdated transitive deps
+# Inspect the vulnerability report and dependency graph
 npm audit
-npm ls
+npm ls --all
 
 # Consider deferring problematic transitive deps to next cycle
 # Document in DEPENDENCY-UPGRADE.md "Intentionally Deferred Dependencies"
@@ -516,7 +533,7 @@ Same as backend: update [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) fron
 
 **Lock File Sync:** Always run `poetry lock` (backend) or `npm install` (frontend) after updating constraint files. CI will fail with "lock file out of sync" if skipped.
 
-**Transitive Updates:** `npm update` alone does NOT update nested transitive dependencies. Use `npm update --depth=10` to catch packages like follow-redirects via axios. Run `npm outdated` after to verify ONLY deferred packages show as outdated; if other packages appear, run `npm update --depth=10` again.
+**Transitive Updates:** Plain `npm update` resolves direct and nested transitive dependencies within their declared ranges. The `--depth` option is deprecated and has no effect in npm 11. Verify completion with an idempotent second update, a clean `npm ci`, and `npm ls --all`. Use `npm outdated` only to review direct dependency upgrades and intentional major-version deferrals.
 
 **Verify Actual Usage:** When breaking changes are documented, search the Authorisations System codebase to confirm the affected API is actually used. Many breaking changes don't apply to this application's usage patterns.
 
