@@ -15,6 +15,10 @@ Entries should be concise, single-sentence summaries without excessive technical
 
 - **Decimal precision feature:** Added `decimal_max_places` configuration to numeric form fields so entered values are rounded once at the input boundary and remain consistent across forms, grid rows, review pages, and PDFs.
 
+### Changed
+
+- Updated backend and frontend dependencies, including the Vitest 5, jest-dom 8, and jsdom 31 testing toolchain, to keep the application on supported versions.
+
 ## [1.2.4] - 2026-11-04
 
 ### Changed

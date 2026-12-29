@@ -38,8 +38,9 @@ STORAGES = {
 
 EMAIL_BACKEND = "django.core.mail.backends.locmem.EmailBackend"
 
-# Keep django-vite in dev-mode by default for backend-only test jobs, while
-# allowing E2E jobs to force static/manifest mode via environment variables.
+# Keep django-vite in dev mode by default for local backend and E2E workflows.
+# CI and static-mode validation must set DJANGO_VITE_TEST_DEV_MODE=false before
+# Django starts because django-vite snapshots this configuration at app startup.
 DJANGO_VITE_TEST_DEV_MODE = env("DJANGO_VITE_TEST_DEV_MODE", cast=bool, default=True)  # noqa: F405
 DJANGO_VITE_TEST_MANIFEST_PATH = env("DJANGO_VITE_TEST_MANIFEST_PATH", default=None)  # noqa: F405
 

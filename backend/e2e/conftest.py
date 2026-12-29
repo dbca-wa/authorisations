@@ -229,16 +229,12 @@ def normalise_e2e_application_schema(db, load_e2e_seed_data):
 
 
 @pytest.fixture(scope="session", autouse=True)
-def configure_vite_for_e2e(django_db_setup):
-    """Use static built assets for browser E2E so no Vite dev server is required."""
-    manifest_path = Path(settings.BASE_DIR) / "static" / "manifest.json"
-    settings.DJANGO_VITE["default"]["dev_mode"] = False
-    settings.DJANGO_VITE["default"]["manifest_path"] = str(manifest_path)
-
+def configure_static_assets_for_e2e(django_db_setup):
+    """Expose collected static assets to the live server when static mode is configured."""
     # pytest-django live_server wraps the app with StaticFilesHandler, which serves
     # static files via finder paths rather than WhiteNoise's STATIC_ROOT lookup.
-    # In static mode we therefore expose STATIC_ROOT to finders so post-processed
-    # fingerprinted assets (for example main-<hash>.<fingerprint>.css) resolve.
+    # In static mode, expose STATIC_ROOT to finders so post-processed assets resolve.
+    # django-vite's dev_mode and manifest path must be set before Django starts.
     static_root = Path(settings.STATIC_ROOT)
     if static_root.exists():
         static_dirs = list(settings.STATICFILES_DIRS)
